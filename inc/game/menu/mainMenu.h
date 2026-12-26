@@ -2,6 +2,7 @@
 
 #include "menu/gameConfig.h"
 #include "menu/menu.h"
+#include "network/steamSession.h"
 
 #include <functional>
 #include <string>
@@ -12,6 +13,7 @@ enum class MainMenuScreen {
 	PlaySubmenu,
 	HostConfig,
 	SearchLobby,
+	Lobby,
 	Options
 };
 
@@ -42,6 +44,14 @@ public:
 
 	void setStartGameCallback(std::function<void(const GameConfig&)> cb) { onStartGame_ = cb; }
 	void setQuitCallback(std::function<void()> cb) { onQuit_ = cb; }
+	void setHostLobbyCallback(std::function<void()> cb) { onHostLobby_ = cb; }
+	void setJoinLobbyCallback(std::function<void(const std::string&)> cb) { onJoinLobby_ = cb; }
+	void setLeaveLobbyCallback(std::function<void()> cb) { onLeaveLobby_ = cb; }
+	void enterLobby(bool host);
+	void leaveLobbyScreen(const std::string& message);
+	void updateLobby(const LobbySettings& settings, const std::vector<SteamPeerInfo>& peers);
+	bool lobbyReady() const { return lobbyReady_; }
+	void setLobbyMessage(const std::string& message) { lobbyMessage_ = message; }
 
 	MainMenuScreen currentScreen() const { return screen_; }
 
@@ -57,6 +67,11 @@ private:
 	GameConfig config_;
 	std::vector<std::string> availableLevelNames_;
 	std::vector<std::string> availableLobbies_;
+	std::vector<SteamPeerInfo> lobbyPeers_;
+	bool lobbyHost_ = false;
+	bool lobbyReady_ = false;
+	bool lobbySettingsValid_ = false;
+	std::string lobbyMessage_;
 	std::vector<DisplayMode> displayModes_ = { { 960, 640 } };
 	std::size_t displayIndex_ = 0;
 	bool fullscreen_ = false;
@@ -68,6 +83,9 @@ private:
 
 	std::function<void(const GameConfig&)> onStartGame_;
 	std::function<void()> onQuit_;
+	std::function<void()> onHostLobby_;
+	std::function<void(const std::string&)> onJoinLobby_;
+	std::function<void()> onLeaveLobby_;
 	std::function<void(const DisplayMode&, bool)> onDisplayChanged_;
 
 	std::string fontFile_ = "fonts/vermin_vibes_1989.ttf";
@@ -82,6 +100,7 @@ private:
 	void drawPlaySubmenu();
 	void drawHostConfig();
 	void drawSearchLobby();
+	void drawLobby();
 	void drawOptions();
 
 	void handleRootSelect();

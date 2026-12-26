@@ -428,7 +428,8 @@ void LightcyclesGame::update(float elapsedSeconds) {
 			if (!matchStarted_) {
 				const auto connected = std::count_if(remoteCycles_.begin(), remoteCycles_.end(),
 					[](const auto& entry) { return entry.second.connected; });
-				if (connected + 1 >= std::max(1, activeConfig_.totalPlayers)) {
+				const int remainingPlayers = static_cast<int>(steamSession_->lobbyMemberIds().size());
+				if (connected + 1 >= std::max(1, std::min(activeConfig_.totalPlayers, remainingPlayers))) {
 					if (!steamSession_->setLobbyJoinable(false)) {
 						returnToMenu();
 						return;

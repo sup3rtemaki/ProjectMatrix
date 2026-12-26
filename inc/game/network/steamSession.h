@@ -1,6 +1,7 @@
 #pragma once
 
 #include "network/onlineMatchState.h"
+#include "menu/gameConfig.h"
 
 #if __has_include("steam/steam_api.h")
 #include "steam/steam_api.h"
@@ -37,7 +38,19 @@ struct SteamPeerInfo {
 	std::string steamId;
 	std::string displayName;
 	bool ready = false;
+	int colorIndex = -1;
+	bool isHost = false;
 };
+
+struct LobbySettings {
+	int levelIndex = 0;
+	int aiCount = 0;
+	int maxPlayers = 4;
+	bool started = false;
+};
+
+std::string serializeLobbySettings(const LobbySettings& settings);
+std::optional<LobbySettings> deserializeLobbySettings(const std::string& data);
 
 struct SteamLobbyInfo {
 	std::string lobbyId;
@@ -99,6 +112,9 @@ public:
 	bool setLobbyJoinable(bool joinable);
 	void refreshLobbyList();
 	void setLocalReady(bool ready);
+	void setLocalLobbyPlayer(bool ready, int colorIndex);
+	bool publishLobbySettings(const LobbySettings& settings);
+	std::optional<LobbySettings> lobbySettings() const;
 	void setRole(SteamSessionRole role) { role_ = role; }
 	void queueInputPacket(const OnlineInputPacket& packet);
 	std::vector<OnlineInputPacket> drainInputPackets();
@@ -155,4 +171,6 @@ private:
 	bool steamInitialized_ = false;
 	std::uint32_t lastLobbyListRequest_ = 0;
 	bool lobbyListRequested_ = false;
+	bool lobbyRequestPending_ = false;
+	bool lobbyRequestCancelled_ = false;
 };

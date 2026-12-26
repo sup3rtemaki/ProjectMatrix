@@ -1,5 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include "lightcyclesGame.h"
+#include "menu/mainMenu.h"
 
 #include <cassert>
 #include <cmath>
@@ -11,6 +12,94 @@
 #endif
 
 struct LightcyclesGameInputTest {
+	static void runMenuStartRouting(SDL_Renderer* renderer) {
+		LightcyclesGame game(renderer);
+		MainMenu menu;
+		menu.setAvailableLevels(game.getAvailableLevelNames());
+		int starts = 0;
+		int joins = 0;
+		std::string joinedLobby;
+		menu.setStartGameCallback([&](const GameConfig& config) {
+			++starts;
+			assert(!config.onlineMode);
+			assert(game.startMatch(config));
+		});
+		menu.setJoinLobbyCallback([&](const std::string& id) {
+			++joins;
+			joinedLobby = id;
+		});
+
+		menu.onSelect(); // Play
+		menu.onIndexDown(); // Offline
+		menu.onSelect();
+		menu.onSelect(); // Start game
+		assert(starts == 1 && joins == 0 && !game.isInMenu());
+
+		menu.onBack();
+		menu.onIndexUp(); // Host
+		menu.onIndexUp(); // Search
+		menu.setAvailableLobbies({ "12345" });
+		menu.onSelect();
+		menu.onSelect();
+		assert(starts == 1 && joins == 1 && joinedLobby == "12345");
+	}
+
+	static void runLobbyMenu() {
+		const auto settings = deserializeLobbySettings(serializeLobbySettings({ 1, 3, 4, true }));
+		assert(settings && settings->levelIndex == 1 && settings->aiCount == 3
+			&& settings->maxPlayers == 4 && settings->started);
+		assert(!deserializeLobbySettings("1 0 6 4 0"));
+		assert(!deserializeLobbySettings("1 0 0 4 1 extra"));
+
+		MainMenu menu;
+		menu.setAvailableLevels({ "First", "Second" });
+		int hostRequests = 0;
+		int starts = 0;
+		int leaves = 0;
+		menu.setHostLobbyCallback([&]() { ++hostRequests; });
+		menu.setStartGameCallback([&](const GameConfig&) { ++starts; });
+		menu.setLeaveLobbyCallback([&]() { ++leaves; });
+		menu.onSelect();
+		menu.onSelect();
+		assert(hostRequests == 1);
+		menu.enterLobby(true);
+		const std::vector<SteamPeerInfo> unready = {
+			{ "1", "Host", false, 0, true }, { "2", "Client", false, 1, false }
+		};
+		menu.updateLobby({ 0, 0, 2, false }, unready);
+		for (int i = 0; i < 4; ++i) menu.onIndexDown();
+		menu.onSelect();
+		assert(starts == 0);
+		auto ready = unready;
+		ready[1].ready = true;
+		menu.updateLobby({ 0, 0, 2, false }, ready);
+		menu.onSelect();
+		assert(starts == 1);
+		menu.onBack();
+		assert(leaves == 1);
+
+		menu.enterLobby(false);
+		for (int i = 0; i < 3; ++i) menu.onIndexDown();
+		menu.onSelect();
+		assert(!menu.lobbyReady());
+		for (int i = 0; i < 3; ++i) menu.onIndexUp();
+		menu.updateLobby({ 1, 3, 4, false }, ready);
+		assert(menu.currentConfig().levelIndex == 1 && menu.currentConfig().aiCount == 3);
+		menu.onIndexUp();
+		menu.onIndexRight();
+		assert(menu.currentConfig().levelIndex == 1);
+		menu.onIndexDown();
+		menu.onIndexRight();
+		assert(menu.currentConfig().colorIndex == 1);
+		for (int i = 0; i < 3; ++i) menu.onIndexDown();
+		menu.onSelect();
+		assert(menu.lobbyReady() && starts == 1);
+		menu.onSelect();
+		assert(!menu.lobbyReady());
+		menu.onBack();
+		assert(leaves == 2);
+	}
+
 	static void runWallIndex() {
 		WallIndex index;
 		index.reset(256, 256, 8);
@@ -516,6 +605,8 @@ int main() {
 	SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
 	assert(renderer != nullptr);
 	LightcyclesGameInputTest::run(renderer);
+	LightcyclesGameInputTest::runMenuStartRouting(renderer);
+	LightcyclesGameInputTest::runLobbyMenu();
 	LightcyclesGameInputTest::runSpectator(renderer);
 	LightcyclesGameInputTest::runResolution(renderer);
 	LightcyclesGameInputTest::runWallIndex();

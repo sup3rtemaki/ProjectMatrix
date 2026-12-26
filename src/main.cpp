@@ -104,27 +104,76 @@ int main(int, char**) {
 		MainMenuSystem menuSystem(&mainMenu, menuRenderContext);
 
 		bool appRunning = true;
-		std::optional<GameConfig> pendingOnlineMatch;
+		enum class LobbyRequest { Host, Join };
+		std::optional<LobbyRequest> pendingLobby;
+		std::uint64_t lobbyOwner = 0;
+		std::string lastSettings;
+		int lastColor = -1;
+		bool lastReady = false;
+		bool wasInMatch = false;
 
 		menuSystem.setStartGameCallback([&](const GameConfig& config) {
-			if (pendingOnlineMatch) {
-				std::cerr << "[App] A lobby request is already in progress" << std::endl;
-				return;
-			}
 			if (config.onlineMode) {
-				bool requested = false;
-				if (!config.lobbyId.empty()) {
-					requested = steamSession.joinLobbyById(config.lobbyId);
+				if (!steamSession.isHost() || lobbyOwner != steamSession.hostSteamId()
+					|| !steamSession.lobbyInfo().available) {
+					mainMenu.setLobbyMessage("LOBBY IS NOT AVAILABLE");
+					return;
 				}
-				else if (config.gameMode == "Steam Lobby") {
-					requested = steamSession.startHostSession(config.levelName.empty() ? "Steam Lobby" : config.levelName,
-						std::max(1, config.totalPlayers));
+				const auto& peers = steamSession.peers();
+				if (peers.empty() || std::any_of(peers.begin(), peers.end(),
+					[](const SteamPeerInfo& peer) { return !peer.isHost && (!peer.ready || peer.colorIndex < 0); })) {
+					mainMenu.setLobbyMessage("WAITING FOR ALL PLAYERS TO BE READY");
+					return;
 				}
-				if (requested) pendingOnlineMatch = config;
-				else std::cerr << "[App] Could not request Steam lobby" << std::endl;
+				if (!steamSession.setLobbyJoinable(false)) {
+					mainMenu.setLobbyMessage("COULD NOT CLOSE LOBBY");
+					return;
+				}
+				const auto members = steamSession.lobbyMemberIds();
+				if (members.size() != peers.size() || std::any_of(peers.begin(), peers.end(),
+					[&](const SteamPeerInfo& peer) {
+						return std::none_of(members.begin(), members.end(),
+							[&](std::uint64_t id) { return std::to_string(id) == peer.steamId; });
+					})) {
+					steamSession.setLobbyJoinable(true);
+					mainMenu.setLobbyMessage("PLAYERS CHANGED; CHECK READY STATUS");
+					return;
+				}
+				GameConfig matchConfig = config;
+				matchConfig.totalPlayers = static_cast<int>(peers.size());
+				if (!game.startMatch(matchConfig)) {
+					steamSession.setLobbyJoinable(true);
+					mainMenu.setLobbyMessage("COULD NOT START MATCH");
+					return;
+				}
+				const LobbySettings settings{ static_cast<int>(config.levelIndex), config.aiCount, config.totalPlayers, true };
+				if (!steamSession.publishLobbySettings(settings)) {
+					game.returnToMenu();
+					mainMenu.leaveLobbyScreen("COULD NOT START MATCH");
+				}
 				return;
 			}
 			game.startMatch(config);
+		});
+
+		mainMenu.setHostLobbyCallback([&]() {
+			const GameConfig& config = mainMenu.currentConfig();
+			if (steamSession.startHostSession(config.levelName, config.totalPlayers)) {
+				pendingLobby = LobbyRequest::Host;
+				mainMenu.setLobbyMessage("CREATING LOBBY...");
+			}
+			else mainMenu.setLobbyMessage("COULD NOT CREATE LOBBY");
+		});
+		mainMenu.setJoinLobbyCallback([&](const std::string& id) {
+			if (steamSession.joinLobbyById(id)) {
+				pendingLobby = LobbyRequest::Join;
+				mainMenu.setLobbyMessage("JOINING LOBBY...");
+			}
+			else mainMenu.setLobbyMessage("COULD NOT JOIN LOBBY");
+		});
+		mainMenu.setLeaveLobbyCallback([&]() {
+			steamSession.leaveLobby();
+			lobbyOwner = 0;
 		});
 
 		menuSystem.setQuitCallback([&]() {
@@ -138,12 +187,14 @@ int main(int, char**) {
 			SDL_Event event;
 			while (SDL_PollEvent(&event)) {
 				if (game.isInMenu()) {
-					if (pendingOnlineMatch && event.type == SDL_KEYDOWN
+					if (pendingLobby && event.type == SDL_KEYDOWN
 						&& event.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
 						steamSession.leaveLobby();
-						pendingOnlineMatch.reset();
+						pendingLobby.reset();
+						mainMenu.leaveLobbyScreen("");
 						continue;
 					}
+					if (pendingLobby && event.type != SDL_QUIT) continue;
 					menuSystem.update(event);
 				}
 				else {
@@ -154,17 +205,63 @@ int main(int, char**) {
 			gameTime.updateTime();
 
 			steamSession.update();
-			if (pendingOnlineMatch) {
+			if (pendingLobby) {
 				if (steamSession.lobbyInfo().available) {
-					steamSession.setLocalReady(true);
-					if (!game.startMatch(*pendingOnlineMatch)) {
-						steamSession.leaveLobby();
-					}
-					pendingOnlineMatch.reset();
+					const bool host = *pendingLobby == LobbyRequest::Host;
+					lobbyOwner = steamSession.hostSteamId();
+					mainMenu.enterLobby(host);
+					lastSettings.clear();
+					lastColor = -1;
+					lastReady = false;
+					pendingLobby.reset();
 				}
 				else if (steamSession.state() == SteamSessionState::Offline) {
 					std::cerr << "[App] Steam lobby request failed" << std::endl;
-					pendingOnlineMatch.reset();
+					pendingLobby.reset();
+					mainMenu.leaveLobbyScreen("LOBBY REQUEST FAILED");
+				}
+			}
+			if (game.isInMenu() && wasInMatch) {
+				mainMenu.leaveLobbyScreen("");
+				lobbyOwner = 0;
+			}
+			wasInMatch = !game.isInMenu();
+			if (game.isInMenu() && mainMenu.currentScreen() == MainMenuScreen::Lobby) {
+				if (!steamSession.lobbyInfo().available || lobbyOwner == 0 || steamSession.hostSteamId() != lobbyOwner) {
+					steamSession.leaveLobby();
+					mainMenu.leaveLobbyScreen("HOST LEFT THE LOBBY");
+				}
+				else {
+					if (steamSession.isHost()) {
+						const GameConfig& current = mainMenu.currentConfig();
+						mainMenu.updateLobby({ static_cast<int>(current.levelIndex), current.aiCount,
+							current.totalPlayers, false }, steamSession.peers());
+					}
+					const GameConfig& config = mainMenu.currentConfig();
+					if (config.colorIndex != lastColor || mainMenu.lobbyReady() != lastReady) {
+						steamSession.setLocalLobbyPlayer(mainMenu.lobbyReady(), config.colorIndex);
+						lastColor = config.colorIndex;
+						lastReady = mainMenu.lobbyReady();
+					}
+					if (steamSession.isHost()) {
+						const LobbySettings settings{ static_cast<int>(config.levelIndex), config.aiCount, config.totalPlayers, false };
+						const std::string serialized = serializeLobbySettings(settings);
+						if (serialized != lastSettings) {
+							if (steamSession.publishLobbySettings(settings)) lastSettings = serialized;
+							else mainMenu.setLobbyMessage("COULD NOT UPDATE LOBBY");
+						}
+					}
+					const auto settings = steamSession.lobbySettings();
+					if (settings) {
+						mainMenu.updateLobby(*settings, steamSession.peers());
+						if (!steamSession.isHost() && settings->started) {
+							if (static_cast<std::size_t>(settings->levelIndex) >= game.getAvailableLevelNames().size()
+								|| !mainMenu.lobbyReady() || !game.startMatch(mainMenu.currentConfig())) {
+								steamSession.leaveLobby();
+								mainMenu.leaveLobbyScreen("COULD NOT JOIN MATCH");
+							}
+						}
+					}
 				}
 			}
 			if (game.isInMenu()) {

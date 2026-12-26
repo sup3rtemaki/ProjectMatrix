@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cmath>
 #include <chrono>
+#include <sstream>
 #include <stdexcept>
 
 #if __has_include("steam/steam_api.h")
@@ -61,7 +62,34 @@ private:
 };
 }
 
+std::string serializeLobbySettings(const LobbySettings& settings) {
+	return "1 " + std::to_string(settings.levelIndex) + " " + std::to_string(settings.aiCount)
+		+ " " + std::to_string(settings.maxPlayers) + " " + (settings.started ? "1" : "0");
+}
+
+std::optional<LobbySettings> deserializeLobbySettings(const std::string& data) {
+	std::istringstream input(data);
+	int version = 0;
+	int started = 0;
+	LobbySettings settings;
+	if (!(input >> version >> settings.levelIndex >> settings.aiCount >> settings.maxPlayers >> started)
+		|| version != 1 || settings.levelIndex < 0 || settings.levelIndex > 65535
+		|| settings.aiCount < 0 || settings.aiCount > 5
+		|| settings.maxPlayers < 1 || settings.maxPlayers > 8 || (started != 0 && started != 1)) return std::nullopt;
+	input >> std::ws;
+	if (!input.eof()) return std::nullopt;
+	settings.started = started == 1;
+	return settings;
+}
+
 void SteamSessionService::onLobbyCreated(LobbyCreated_t* pCallback, bool ioFailure) {
+	lobbyRequestPending_ = false;
+	if (lobbyRequestCancelled_) {
+		lobbyRequestCancelled_ = false;
+		if (pCallback && !ioFailure && pCallback->m_eResult == k_EResultOK && SteamMatchmaking())
+			SteamMatchmaking()->LeaveLobby(CSteamID(pCallback->m_ulSteamIDLobby));
+		return;
+	}
 	if (!pCallback || ioFailure) {
 		std::cerr << "[SteamSession] Lobby creation request failed" << std::endl;
 		state_ = SteamSessionState::Offline;
@@ -93,6 +121,13 @@ void SteamSessionService::onLobbyCreated(LobbyCreated_t* pCallback, bool ioFailu
 }
 
 void SteamSessionService::onLobbyEntered(LobbyEnter_t* pCallback, bool ioFailure) {
+	lobbyRequestPending_ = false;
+	if (lobbyRequestCancelled_) {
+		lobbyRequestCancelled_ = false;
+		if (pCallback && !ioFailure && pCallback->m_EChatRoomEnterResponse == k_EChatRoomEnterResponseSuccess && SteamMatchmaking())
+			SteamMatchmaking()->LeaveLobby(CSteamID(pCallback->m_ulSteamIDLobby));
+		return;
+	}
 	if (!pCallback || ioFailure || pCallback->m_EChatRoomEnterResponse != k_EChatRoomEnterResponseSuccess) {
 		std::cerr << "[SteamSession] Lobby join failed" << std::endl;
 		state_ = SteamSessionState::Offline;
@@ -152,8 +187,17 @@ void SteamSessionService::refreshLobbyMembers() {
 	peers_.clear();
 	for (int i = 0; i < lobbyInfo_.memberCount; ++i) {
 		const CSteamID member = SteamMatchmaking()->GetLobbyMemberByIndex(lobby, i);
+		int ready = 0;
+		int color = -1;
+		std::istringstream playerData(SteamMatchmaking()->GetLobbyMemberData(lobby, member, "player"));
+		if (!(playerData >> ready >> color) || (ready != 0 && ready != 1)
+			|| color < 0 || static_cast<std::size_t>(color) >= NUM_PLAYER_COLOR_OPTIONS) {
+			ready = 0;
+			color = -1;
+		}
 		peers_.push_back({ std::to_string(member.ConvertToUint64()),
-			SteamFriends()->GetFriendPersonaName(member), member == SteamUser()->GetSteamID() && ready_ });
+			SteamFriends()->GetFriendPersonaName(member), ready == 1, color,
+			member == SteamMatchmaking()->GetLobbyOwner(lobby) });
 	}
 }
 
@@ -356,7 +400,7 @@ bool SteamSessionService::initialize() {
 }
 
 bool SteamSessionService::createLobby(const std::string& name, int maxPlayers) {
-	if (!available_) {
+	if (!available_ || lobbyRequestPending_) {
 		std::cout << "[SteamSession] createLobby failed: service unavailable" << std::endl;
 		return false;
 	}
@@ -371,6 +415,8 @@ bool SteamSessionService::createLobby(const std::string& name, int maxPlayers) {
 		return false;
 	}
 	lobbyCreatedResult_.Set(request, this, &SteamSessionService::onLobbyCreated);
+	lobbyRequestPending_ = true;
+	lobbyRequestCancelled_ = false;
 	role_ = SteamSessionRole::Host;
 	ready_ = false;
 	state_ = SteamSessionState::Lobby;
@@ -392,7 +438,7 @@ bool SteamSessionService::createLobby(const std::string& name, int maxPlayers) {
 }
 
 bool SteamSessionService::joinLobbyById(const std::string& lobbyId) {
-	if (!available_) {
+	if (!available_ || lobbyRequestPending_) {
 		std::cout << "[SteamSession] joinLobbyById failed: service unavailable" << std::endl;
 		return false;
 	}
@@ -414,6 +460,8 @@ bool SteamSessionService::joinLobbyById(const std::string& lobbyId) {
 			return false;
 		}
 		lobbyEnteredResult_.Set(request, this, &SteamSessionService::onLobbyEntered);
+		lobbyRequestPending_ = true;
+		lobbyRequestCancelled_ = false;
 		role_ = SteamSessionRole::Client;
 		ready_ = false;
 		state_ = SteamSessionState::Lobby;
@@ -441,8 +489,7 @@ bool SteamSessionService::joinLobbyById(const std::string& lobbyId) {
 
 void SteamSessionService::leaveLobby() {
 #if PROJECT_HAS_STEAMWORKS
-	lobbyCreatedResult_.Cancel();
-	lobbyEnteredResult_.Cancel();
+	if (lobbyRequestPending_) lobbyRequestCancelled_ = true;
 	lobbyListResult_.Cancel();
 	if (steamInitialized_ && SteamNetworkingMessages() != nullptr && SteamMatchmaking() != nullptr && currentLobbyId_ != 0) {
 		const CSteamID lobby(currentLobbyId_);
@@ -508,13 +555,9 @@ void SteamSessionService::update() {
 	if (!available_) {
 		return;
 	}
-	if (state_ == SteamSessionState::Ready) {
-		state_ = SteamSessionState::InGame;
-		std::cout << "[SteamSession] state transition: Ready -> InGame" << std::endl;
-	}
-	if (state_ == SteamSessionState::Lobby) {
-		std::cout << "[SteamSession] lobby alive: members=" << peers_.size() << ", host=" << lobbyInfo_.isHost << std::endl;
-	}
+#if PROJECT_HAS_STEAMWORKS
+	if (lobbyInfo_.available) refreshLobbyMembers();
+#endif
 	if (!inputQueue_.empty()) {
 		std::cout << "[SteamSession] queue relay input packets=" << inputQueue_.size() << std::endl;
 	}
@@ -536,6 +579,46 @@ void SteamSessionService::setLocalReady(bool ready) {
 	peers_[0].ready = ready;
 	state_ = ready ? SteamSessionState::Ready : SteamSessionState::Lobby;
 	std::cout << "[SteamSession] local ready set to " << ready << "; state=" << (ready ? "Ready" : "Lobby") << std::endl;
+}
+
+void SteamSessionService::setLocalLobbyPlayer(bool ready, int colorIndex) {
+	if (!lobbyInfo_.available || colorIndex < 0
+		|| static_cast<std::size_t>(colorIndex) >= NUM_PLAYER_COLOR_OPTIONS) {
+		std::cerr << "[SteamSession] Cannot update lobby player" << std::endl;
+		return;
+	}
+	ready_ = ready;
+#if PROJECT_HAS_STEAMWORKS
+	const std::string value = std::to_string(ready ? 1 : 0) + " " + std::to_string(colorIndex);
+	SteamMatchmaking()->SetLobbyMemberData(CSteamID(currentLobbyId_), "player", value.c_str());
+	refreshLobbyMembers();
+#endif
+}
+
+bool SteamSessionService::publishLobbySettings(const LobbySettings& settings) {
+#if PROJECT_HAS_STEAMWORKS
+	if (!lobbyInfo_.available || !isHost() || hostSteamId() != localSteamId()
+		|| !deserializeLobbySettings(serializeLobbySettings(settings))
+		|| settings.maxPlayers < static_cast<int>(lobbyMemberIds().size())
+		|| !SteamMatchmaking()->SetLobbyMemberLimit(CSteamID(currentLobbyId_), settings.maxPlayers)
+		|| !SteamMatchmaking()->SetLobbyData(CSteamID(currentLobbyId_), "settings",
+			serializeLobbySettings(settings).c_str())) {
+		std::cerr << "[SteamSession] Cannot publish lobby settings" << std::endl;
+		return false;
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
+std::optional<LobbySettings> SteamSessionService::lobbySettings() const {
+#if PROJECT_HAS_STEAMWORKS
+	if (lobbyInfo_.available && SteamMatchmaking() != nullptr) {
+		return deserializeLobbySettings(SteamMatchmaking()->GetLobbyData(CSteamID(currentLobbyId_), "settings"));
+	}
+#endif
+	return std::nullopt;
 }
 
 void SteamSessionService::resetLocalPeer() {

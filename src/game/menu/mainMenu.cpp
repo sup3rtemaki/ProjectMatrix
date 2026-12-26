@@ -36,6 +36,44 @@ void MainMenu::setAvailableLobbies(const std::vector<std::string>& lobbyIds) {
 	}
 }
 
+void MainMenu::enterLobby(bool host) {
+	lobbyHost_ = host;
+	lobbyReady_ = false;
+	lobbySettingsValid_ = host;
+	lobbyPeers_.clear();
+	lobbyMessage_.clear();
+	config_.onlineMode = true;
+	config_.gameMode = "Steam Lobby";
+	screen_ = MainMenuScreen::Lobby;
+	index = host ? 0 : 1;
+}
+
+void MainMenu::leaveLobbyScreen(const std::string& message) {
+	screen_ = MainMenuScreen::PlaySubmenu;
+	index = 1;
+	lobbyPeers_.clear();
+	lobbyMessage_ = message;
+}
+
+void MainMenu::updateLobby(const LobbySettings& settings, const std::vector<SteamPeerInfo>& peers) {
+	lobbyPeers_ = peers;
+	if (lobbyHost_) config_.totalPlayers = std::max(config_.totalPlayers, static_cast<int>(peers.size()));
+	if (!lobbyHost_) {
+		lobbySettingsValid_ = settings.levelIndex >= 0
+			&& static_cast<std::size_t>(settings.levelIndex) < availableLevelNames_.size();
+		if (!lobbySettingsValid_) {
+			lobbyReady_ = false;
+			lobbyMessage_ = "HOST MAP IS NOT AVAILABLE";
+			return;
+		}
+		lobbyMessage_.clear();
+		config_.levelIndex = static_cast<std::size_t>(settings.levelIndex);
+		config_.levelName = availableLevelNames_[config_.levelIndex];
+		config_.aiCount = settings.aiCount;
+		config_.totalPlayers = settings.maxPlayers;
+	}
+}
+
 std::string MainMenu::resolveFontPath(const std::string& relative) const {
 	const std::string full = resPath_ + relative;
 	if (std::ifstream(full).good()) {
@@ -127,6 +165,9 @@ void MainMenu::drawText() {
 	case MainMenuScreen::SearchLobby:
 		drawSearchLobby();
 		break;
+	case MainMenuScreen::Lobby:
+		drawLobby();
+		break;
 	case MainMenuScreen::Options:
 		drawOptions();
 		break;
@@ -149,7 +190,7 @@ void MainMenu::drawOptions() {
 		const SDL_Color labelColor = selected ? SDL_Color{ 20, 255, 170, 255 } : SDL_Color{ 160, 185, 210, 255 };
 		const SDL_Color valueColor = selected ? SDL_Color{ 255, 255, 255, 255 } : SDL_Color{ 140, 170, 200, 255 };
 		const int y = startY + static_cast<int>(i) * rowSpacing;
-		renderString((selected ? ">  " : "   ") + rows[i].first, 250, y, labelColor, 22, false);
+		renderString((selected ? "   " : "   ") + rows[i].first, 250, y, labelColor, 22, false);
 		renderString(rows[i].second, 560, y, valueColor, 22, false);
 	}
 
@@ -164,7 +205,7 @@ void MainMenu::drawRootMenu() {
 	for (std::size_t i = 0; i < items.size(); ++i) {
 		const bool selected = (index == static_cast<int>(i));
 		const SDL_Color textColor = selected ? SDL_Color{ 20, 255, 170, 255 } : SDL_Color{ 160, 185, 210, 255 };
-		const std::string prefix = selected ? ">  " : "   ";
+		const std::string prefix = selected ? "   " : "   ";
 		renderString(prefix + items[i], 420, startY + static_cast<int>(i) * itemSpacing, textColor, 26, false);
 	}
 
@@ -175,8 +216,9 @@ void MainMenu::drawPlaySubmenu() {
 	renderString("- SELECT MODE -", 480, 170, { 200, 220, 240, 255 }, 20, true);
 
 	const std::vector<std::pair<std::string, std::string>> items = {
-		{ "SEARCH GAME", " (Online match - Coming soon)" },
+		{ "SEARCH GAME", " (Join online lobby)" },
 		{ "HOST GAME",   " (Create custom lobby)" },
+		{ "OFFLINE",     " (Local match)" },
 		{ "BACK",        "" }
 	};
 	const int startY = 240;
@@ -185,7 +227,7 @@ void MainMenu::drawPlaySubmenu() {
 	for (std::size_t i = 0; i < items.size(); ++i) {
 		const bool selected = (index == static_cast<int>(i));
 		const SDL_Color textColor = selected ? SDL_Color{ 20, 255, 170, 255 } : SDL_Color{ 160, 185, 210, 255 };
-		const std::string prefix = selected ? ">  " : "   ";
+		const std::string prefix = selected ? "   " : "   ";
 		renderString(prefix + items[i].first, 340, startY + static_cast<int>(i) * itemSpacing, textColor, 22, false);
 
 		if (!items[i].second.empty()) {
@@ -194,6 +236,38 @@ void MainMenu::drawPlaySubmenu() {
 	}
 
 	renderString("UP / DOWN: Navigate   |   ENTER: Select   |   ESC: Back", 480, 580, { 100, 120, 145, 255 }, 16, true);
+	if (!lobbyMessage_.empty()) renderString(lobbyMessage_, 480, 500, { 255, 140, 80, 255 }, 16, true);
+}
+
+void MainMenu::drawLobby() {
+	renderString(lobbyHost_ ? "- HOST LOBBY -" : "- ONLINE LOBBY -", 480, 155, { 255, 210, 50, 255 }, 22, true);
+	const std::string map = availableLevelNames_.empty() ? "Default" : config_.levelName;
+	const std::vector<std::pair<std::string, std::string>> rows = {
+		{ "MAP / LEVEL", map },
+		{ "PLAYER COLOR", PLAYER_COLOR_OPTIONS[config_.colorIndex].name },
+		{ "HUMAN PLAYERS", std::to_string(config_.totalPlayers) },
+		{ "AI OPPONENTS", std::to_string(config_.aiCount) },
+		{ lobbyHost_ ? "START GAME" : "READY", lobbyHost_ ? "" : (lobbyReady_ ? "YES" : "NO") },
+		{ "BACK", "" }
+	};
+	for (std::size_t i = 0; i < rows.size(); ++i) {
+		const bool enabled = lobbyHost_ || i == 1 || i == 4 || i == 5;
+		const SDL_Color color = !enabled ? SDL_Color{ 80, 95, 110, 255 }
+			: (index == static_cast<int>(i) ? SDL_Color{ 20, 255, 170, 255 } : SDL_Color{ 180, 205, 230, 255 });
+		const int y = 210 + static_cast<int>(i) * 43;
+		renderString(rows[i].first, 75, y, color, 17);
+		renderString(rows[i].second, 280, y, color, 17);
+	}
+	renderString("PLAYERS", 690, 205, { 255, 210, 50, 255 }, 18, true);
+	for (std::size_t i = 0; i < lobbyPeers_.size() && i < 8; ++i) {
+		const auto& peer = lobbyPeers_[i];
+		const std::string text = peer.displayName.substr(0, 18)
+			+ (peer.isHost ? " [HOST]" : (peer.ready ? " [READY]" : " [NOT READY]"));
+		renderString(text, 545, 240 + static_cast<int>(i) * 30, { 180, 205, 230, 255 }, 14);
+	}
+	if (!lobbyMessage_.empty()) renderString(lobbyMessage_, 480, 520, { 255, 140, 80, 255 }, 16, true);
+	renderString("UP / DOWN: Select   |   LEFT / RIGHT: Change   |   ENTER: Confirm   |   ESC: Back",
+		480, 580, { 100, 120, 145, 255 }, 15, true);
 }
 
 void MainMenu::drawSearchLobby() {
@@ -203,6 +277,7 @@ void MainMenu::drawSearchLobby() {
 		renderString("NO LOBBIES FOUND", 480, 250, { 180, 200, 220, 255 }, 22, true);
 		renderString("Press ENTER to refresh the lobby list", 480, 290, { 140, 170, 210, 255 }, 18, true);
 		renderString("ESC: Back", 480, 580, { 100, 120, 145, 255 }, 16, true);
+		if (!lobbyMessage_.empty()) renderString(lobbyMessage_, 480, 500, { 255, 140, 80, 255 }, 16, true);
 		return;
 	}
 
@@ -211,11 +286,12 @@ void MainMenu::drawSearchLobby() {
 	for (std::size_t i = 0; i < availableLobbies_.size(); ++i) {
 		const bool selected = (index == static_cast<int>(i));
 		const SDL_Color textColor = selected ? SDL_Color{ 20, 255, 170, 255 } : SDL_Color{ 180, 205, 230, 255 };
-		const std::string prefix = selected ? ">  " : "   ";
+		const std::string prefix = selected ? "   " : "   ";
 		renderString(prefix + "Lobby " + availableLobbies_[i], 220, startY + static_cast<int>(i) * itemSpacing, textColor, 20, false);
 	}
 
 	renderString("UP / DOWN: Select Lobby   |   ENTER: Join   |   ESC: Back", 480, 580, { 100, 120, 145, 255 }, 16, true);
+	if (!lobbyMessage_.empty()) renderString(lobbyMessage_, 480, 500, { 255, 140, 80, 255 }, 16, true);
 }
 
 void MainMenu::drawHostConfig() {
@@ -237,11 +313,11 @@ void MainMenu::drawHostConfig() {
 	std::string aiDisplay = std::to_string(config_.aiCount) + " Opponents";
 
 	const std::vector<ConfigRow> rows = {
-		{ "GAME MODE",       "< " + modeDisplay + " >",     "Toggle local vs online lobby" },
-		{ "MAP / LEVEL",      "< " + mapDisplay + " >",       "Select arena level" },
-		{ "PLAYER COLOR",   "< " + colorDisplay + " >",     "Lightcycle glow/core color" },
-		{ "HUMAN PLAYERS",  "< " + playersDisplay + " >",   "Includes the local player" },
-		{ "AI OPPONENTS",    "< " + aiDisplay + " >",        "0 to 5 AI bots" },
+		{ "GAME MODE",       " " + modeDisplay + " ",     "Toggle local vs online lobby" },
+		{ "MAP / LEVEL",      " " + mapDisplay + " ",       "Select arena level" },
+		{ "PLAYER COLOR",   " " + colorDisplay + " ",     "Lightcycle glow/core color" },
+		{ "HUMAN PLAYERS",  " " + playersDisplay + " ",   "Includes the local player" },
+		{ "AI OPPONENTS",    " " + aiDisplay + " ",        "0 to 5 AI bots" },
 		{ "START GAME",     "[ PLAY NOW ]",                 "Launch match with settings" },
 		{ "BACK",           "[ CANCEL ]",                   "Return to menu" }
 	};
@@ -253,7 +329,7 @@ void MainMenu::drawHostConfig() {
 		const bool selected = (index == static_cast<int>(i));
 		const SDL_Color labelColor = selected ? SDL_Color{ 20, 255, 170, 255 } : SDL_Color{ 180, 205, 230, 255 };
 		const SDL_Color valueColor = selected ? SDL_Color{ 255, 255, 255, 255 } : SDL_Color{ 140, 170, 200, 255 };
-		const std::string prefix = selected ? ">  " : "   ";
+		const std::string prefix = selected ? "   " : "   ";
 
 		renderString(prefix + rows[i].label, 180, startY + static_cast<int>(i) * rowSpacing, labelColor, 18, false);
 		renderString(rows[i].value, 460, startY + static_cast<int>(i) * rowSpacing, valueColor, 18, false);
@@ -274,8 +350,9 @@ void MainMenu::drawHostConfig() {
 
 int MainMenu::maxIndexForScreen() const {
 	switch (screen_) {
-	case MainMenuScreen::PlaySubmenu: return 2;
+	case MainMenuScreen::PlaySubmenu: return 3;
 	case MainMenuScreen::HostConfig: return 6;
+	case MainMenuScreen::Lobby: return 5;
 	case MainMenuScreen::Options: return 2;
 	case MainMenuScreen::SearchLobby:
 		return availableLobbies_.empty() ? 0 : static_cast<int>(availableLobbies_.size()) - 1;
@@ -312,6 +389,21 @@ void MainMenu::onIndexDown() {
 }
 
 void MainMenu::onIndexLeft() {
+	if (screen_ == MainMenuScreen::Lobby) {
+		if (!lobbyHost_ && index != 1) return;
+		if (index == 0 && !availableLevelNames_.empty()) {
+			config_.levelIndex = (config_.levelIndex + availableLevelNames_.size() - 1) % availableLevelNames_.size();
+			config_.levelName = availableLevelNames_[config_.levelIndex];
+		}
+		else if (index == 1) {
+			config_.colorIndex = (config_.colorIndex + static_cast<int>(NUM_PLAYER_COLOR_OPTIONS) - 1) % static_cast<int>(NUM_PLAYER_COLOR_OPTIONS);
+			config_.playerGlow = PLAYER_COLOR_OPTIONS[config_.colorIndex].glow;
+			config_.playerCore = PLAYER_COLOR_OPTIONS[config_.colorIndex].core;
+		}
+		else if (index == 2 && config_.totalPlayers > std::max(1, static_cast<int>(lobbyPeers_.size()))) --config_.totalPlayers;
+		else if (index == 3 && config_.aiCount > 0) --config_.aiCount;
+		return;
+	}
 	if (screen_ == MainMenuScreen::Options) {
 		if (index == 0) changeDisplay(-1, false);
 		else if (index == 1) changeDisplay(0, true);
@@ -321,12 +413,6 @@ void MainMenu::onIndexLeft() {
 
 	switch (index) {
 	case 0: // Game mode
-		config_.onlineMode = !config_.onlineMode;
-		config_.gameMode = config_.onlineMode ? "Steam Lobby" : "Free For All";
-		if (config_.onlineMode) {
-			config_.totalPlayers = std::max(1, config_.totalPlayers);
-			config_.aiCount = std::max(0, config_.aiCount);
-		}
 		break;
 	case 1: // Map
 		if (!availableLevelNames_.empty()) {
@@ -365,6 +451,21 @@ void MainMenu::onIndexLeft() {
 }
 
 void MainMenu::onIndexRight() {
+	if (screen_ == MainMenuScreen::Lobby) {
+		if (!lobbyHost_ && index != 1) return;
+		if (index == 0 && !availableLevelNames_.empty()) {
+			config_.levelIndex = (config_.levelIndex + 1) % availableLevelNames_.size();
+			config_.levelName = availableLevelNames_[config_.levelIndex];
+		}
+		else if (index == 1) {
+			config_.colorIndex = (config_.colorIndex + 1) % static_cast<int>(NUM_PLAYER_COLOR_OPTIONS);
+			config_.playerGlow = PLAYER_COLOR_OPTIONS[config_.colorIndex].glow;
+			config_.playerCore = PLAYER_COLOR_OPTIONS[config_.colorIndex].core;
+		}
+		else if (index == 2 && config_.totalPlayers < 8) ++config_.totalPlayers;
+		else if (index == 3 && config_.aiCount < 5) ++config_.aiCount;
+		return;
+	}
 	if (screen_ == MainMenuScreen::Options) {
 		if (index == 0) changeDisplay(1, false);
 		else if (index == 1) changeDisplay(0, true);
@@ -374,12 +475,6 @@ void MainMenu::onIndexRight() {
 
 	switch (index) {
 	case 0: // Game mode
-		config_.onlineMode = !config_.onlineMode;
-		config_.gameMode = config_.onlineMode ? "Steam Lobby" : "Free For All";
-		if (config_.onlineMode) {
-			config_.totalPlayers = std::max(1, config_.totalPlayers);
-			config_.aiCount = std::max(0, config_.aiCount);
-		}
 		break;
 	case 1: // Map
 		if (!availableLevelNames_.empty()) {
@@ -420,6 +515,21 @@ void MainMenu::onSelect() {
 		break;
 	case MainMenuScreen::SearchLobby:
 		handleSearchLobbySelect();
+		break;
+	case MainMenuScreen::Lobby:
+		if (index == 5) onBack();
+		else if (index == 4) {
+			if (lobbyHost_) {
+				if (lobbyPeers_.empty() || std::any_of(lobbyPeers_.begin(), lobbyPeers_.end(),
+					[](const SteamPeerInfo& peer) { return !peer.isHost && (!peer.ready || peer.colorIndex < 0); })) {
+					lobbyMessage_ = "WAITING FOR ALL PLAYERS TO BE READY";
+				}
+				else if (onStartGame_) onStartGame_(config_);
+			}
+			else if (lobbySettingsValid_) lobbyReady_ = !lobbyReady_;
+			else lobbyMessage_ = "WAITING FOR VALID LOBBY SETTINGS";
+		}
+		else onIndexRight();
 		break;
 	case MainMenuScreen::Options:
 		if (index == 2) {
@@ -464,10 +574,17 @@ void MainMenu::handlePlaySubmenuSelect() {
 		config_.onlineMode = true;
 		config_.gameMode = "Steam Lobby";
 		config_.lobbyId.clear();
-		screen_ = MainMenuScreen::HostConfig;
-		index = 5; // Default focus to "START GAME"
+		config_.totalPlayers = std::max(2, config_.totalPlayers);
+		if (onHostLobby_) onHostLobby_();
 		break;
-	case 2: // BACK
+	case 2: // OFFLINE
+		config_.onlineMode = false;
+		config_.gameMode = "Free For All";
+		config_.lobbyId.clear();
+		screen_ = MainMenuScreen::HostConfig;
+		index = 5;
+		break;
+	case 3: // BACK
 		screen_ = MainMenuScreen::Root;
 		index = 0;
 		break;
@@ -486,7 +603,7 @@ void MainMenu::handleHostConfigSelect() {
 		break;
 	case 6: // BACK
 		screen_ = MainMenuScreen::PlaySubmenu;
-		index = 1;
+		index = 2;
 		break;
 	default:
 		// Hitting enter on a configurable row moves right to cycle values
@@ -504,7 +621,7 @@ void MainMenu::handleSearchLobbySelect() {
 	config_.lobbyId = availableLobbies_[index];
 	config_.totalPlayers = std::max(1, config_.totalPlayers);
 	config_.aiCount = std::max(0, config_.aiCount);
-	if (onStartGame_) onStartGame_(config_);
+	if (onJoinLobby_) onJoinLobby_(config_.lobbyId);
 }
 
 void MainMenu::onBack() {
@@ -518,11 +635,15 @@ void MainMenu::onBack() {
 		break;
 	case MainMenuScreen::HostConfig:
 		screen_ = MainMenuScreen::PlaySubmenu;
-		index = 1;
+		index = 2;
 		break;
 	case MainMenuScreen::SearchLobby:
 		screen_ = MainMenuScreen::PlaySubmenu;
 		index = 0;
+		break;
+	case MainMenuScreen::Lobby:
+		if (onLeaveLobby_) onLeaveLobby_();
+		leaveLobbyScreen("");
 		break;
 	case MainMenuScreen::Options:
 		screen_ = MainMenuScreen::Root;
