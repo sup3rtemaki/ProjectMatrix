@@ -3,7 +3,7 @@
         "height": 4300,
         "width": 2
     },
-    "activeFile": "cylinder_run.tmx",
+    "activeFile": "neon_district.tmx",
     "expandedProjectPaths": [
         "."
     ],
@@ -12,9 +12,24 @@
             "scale": 0.33,
             "selectedLayer": 1,
             "viewCenter": {
-                "x": 1440.909090909091,
-                "y": 1618.181818181818
+                "x": 1439.3939393939395,
+                "y": 1437.878787878788
             }
+        },
+        "building_1.tsx": {
+            "scaleInDock": 1,
+            "scaleInEditor": 1
+        },
+        "building_2.json": {
+            "scaleInDock": 1,
+            "scaleInEditor": 1
+        },
+        "building_2.tsx": {
+            "scaleInDock": 1
+        },
+        "building_3.tsx": {
+            "scaleInDock": 1,
+            "scaleInEditor": 1
         },
         "cubes_32x32.tsx": {
             "scaleInDock": 1,
@@ -24,8 +39,8 @@
             "scale": 0.2658621651785714,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 1792.2821010652253,
-                "y": 1090.7907855381225
+                "x": 1790.4014272970562,
+                "y": 1088.9101117699531
             }
         },
         "cylinders_128x128.tsx": {
@@ -36,16 +51,27 @@
             "scale": 0.27584635416666664,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 1538.9001652112345,
-                "y": 1537.087561954213
+                "x": 1533.46235544017,
+                "y": 1535.2749586971913
+            }
+        },
+        "neon_district.tmx": {
+            "expandedObjectLayers": [
+                6
+            ],
+            "scale": 0.25,
+            "selectedLayer": 1,
+            "viewCenter": {
+                "x": 1630,
+                "y": 1632
             }
         },
         "neon_ring.tmx": {
             "scale": 0.33950320512820514,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 1250.3563842341277,
-                "y": 1248.8836440877976
+                "x": 1245.938163795138,
+                "y": 1247.410903941468
             }
         },
         "neon_tileset.tsx": {
@@ -56,8 +82,8 @@
             "scale": 0.275708912037037,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 1728.272026027182,
-                "y": 1218.6766017736268
+                "x": 1724.6450123314269,
+                "y": 1211.422574382117
             }
         },
         "tower_1.tsx": {
@@ -85,7 +111,11 @@
         "cylinder_run.tmx",
         "fortress_loop.tmx",
         "neon_ring.tmx",
-        "sector_cross.tmx"
+        "sector_cross.tmx",
+        "neon_district.tmx",
+        "building_1.tsx",
+        "building_2.json",
+        "building_3.tsx"
     ],
     "project": "ProjectMatrix.tiled-project",
     "property.type": "int",
@@ -96,10 +126,12 @@
         "walls.tsx",
         "cubes_32x32.tsx",
         "cylinders_128x128.tsx",
-        "sector_cross.tmx",
-        "neon_ring.tmx",
+        "cylinder_run.tmx",
         "fortress_loop.tmx",
-        "cylinder_run.tmx"
+        "neon_ring.tmx",
+        "sector_cross.tmx",
+        "building_3.tsx",
+        "building_2.json"
     ],
     "tileset.lastUsedFormat": "tsx",
     "tileset.tileSize": {

@@ -1,0 +1,655 @@
+{
+    "columns":  4,
+    "image":  "../textures/building_2.png",
+    "imageheight":  768,
+    "imagewidth":  512,
+    "margin":  0,
+    "name":  "building_2",
+    "spacing":  0,
+    "tilecount":  12,
+    "tiledversion":  "1.10.2",
+    "tileheight":  256,
+    "tiles":  [
+                  {
+                      "id":  0,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  32,
+                                                              "width":  56,
+                                                              "height":  16,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  48,
+                                                              "width":  80,
+                                                              "height":  104,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  24,
+                                                              "y":  152,
+                                                              "width":  96,
+                                                              "height":  48,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  4,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  32,
+                                                              "y":  200,
+                                                              "width":  80,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  },
+                  {
+                      "id":  1,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  56,
+                                                              "y":  24,
+                                                              "width":  40,
+                                                              "height":  16,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  40,
+                                                              "width":  72,
+                                                              "height":  80,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  32,
+                                                              "y":  120,
+                                                              "width":  80,
+                                                              "height":  72,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  4,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  192,
+                                                              "width":  72,
+                                                              "height":  40,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  },
+                  {
+                      "id":  2,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  56,
+                                                              "y":  24,
+                                                              "width":  48,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  48,
+                                                              "width":  72,
+                                                              "height":  144,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  192,
+                                                              "width":  64,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  4,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  216,
+                                                              "width":  48,
+                                                              "height":  16,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  },
+                  {
+                      "id":  3,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  24,
+                                                              "width":  48,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  48,
+                                                              "width":  72,
+                                                              "height":  144,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  192,
+                                                              "width":  64,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  4,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  56,
+                                                              "y":  216,
+                                                              "width":  48,
+                                                              "height":  16,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  },
+                  {
+                      "id":  4,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  32,
+                                                              "y":  24,
+                                                              "width":  48,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  32,
+                                                              "y":  48,
+                                                              "width":  72,
+                                                              "height":  128,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  32,
+                                                              "y":  176,
+                                                              "width":  80,
+                                                              "height":  32,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  4,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  208,
+                                                              "width":  64,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  },
+                  {
+                      "id":  5,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  32,
+                                                              "width":  56,
+                                                              "height":  16,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  32,
+                                                              "y":  48,
+                                                              "width":  80,
+                                                              "height":  104,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  32,
+                                                              "y":  152,
+                                                              "width":  88,
+                                                              "height":  48,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  4,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  200,
+                                                              "width":  72,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  },
+                  {
+                      "id":  6,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  32,
+                                                              "width":  48,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  32,
+                                                              "y":  56,
+                                                              "width":  72,
+                                                              "height":  136,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  192,
+                                                              "width":  64,
+                                                              "height":  32,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  },
+                  {
+                      "id":  7,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  32,
+                                                              "width":  48,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  56,
+                                                              "width":  64,
+                                                              "height":  136,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  192,
+                                                              "width":  64,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  4,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  216,
+                                                              "width":  48,
+                                                              "height":  8,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  },
+                  {
+                      "id":  8,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  32,
+                                                              "width":  48,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  56,
+                                                              "width":  64,
+                                                              "height":  136,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  192,
+                                                              "width":  72,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  4,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  216,
+                                                              "width":  56,
+                                                              "height":  8,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  },
+                  {
+                      "id":  9,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  32,
+                                                              "width":  48,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  32,
+                                                              "y":  56,
+                                                              "width":  80,
+                                                              "height":  136,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  192,
+                                                              "width":  72,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  4,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  216,
+                                                              "width":  56,
+                                                              "height":  8,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  },
+                  {
+                      "id":  10,
+                      "objectgroup":  {
+                                          "draworder":  "index",
+                                          "id":  1,
+                                          "name":  "",
+                                          "objects":  [
+                                                          {
+                                                              "id":  1,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  48,
+                                                              "y":  32,
+                                                              "width":  56,
+                                                              "height":  16,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  2,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  40,
+                                                              "y":  48,
+                                                              "width":  80,
+                                                              "height":  104,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  3,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  24,
+                                                              "y":  152,
+                                                              "width":  96,
+                                                              "height":  48,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          },
+                                                          {
+                                                              "id":  4,
+                                                              "name":  "",
+                                                              "type":  "",
+                                                              "x":  32,
+                                                              "y":  200,
+                                                              "width":  80,
+                                                              "height":  24,
+                                                              "rotation":  0,
+                                                              "visible":  true
+                                                          }
+                                                      ],
+                                          "opacity":  1,
+                                          "type":  "objectgroup",
+                                          "visible":  true,
+                                          "x":  0,
+                                          "y":  0
+                                      }
+                  }
+              ],
+    "tilewidth":  128,
+    "type":  "tileset",
+    "version":  "1.10"
+}

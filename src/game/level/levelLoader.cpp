@@ -19,6 +19,7 @@ using Json = nlohmann::json;
 constexpr const char* WALLS_LAYER = "Walls";
 constexpr const char* WALLS_TILESET = "walls";
 constexpr const char* PROPS_LAYER = "OProps";
+constexpr const char* BUILDINGS_LAYER = "Buildings";
 constexpr const char* CLASS_ID_PROPERTY = "classId";
 constexpr int TOWER_CLASS_ID = 1001;
 
@@ -147,6 +148,55 @@ void addProps(LevelDefinition& level, tson::Layer& layer, tson::Map& map, int ce
 	}
 }
 
+// Building tile objects use Tiled's per-tile collision rectangles, in sprite pixels.
+void addBuildings(LevelDefinition& level, tson::Layer& layer, tson::Map& map, int cellSize) {
+	for (tson::Object& object : layer.getObjects()) {
+		if (!object.isVisible()) continue;
+		tson::Tileset* tileset = map.getTilesetByGid(object.getGid());
+		tson::Tile* tile = tileset == nullptr ? nullptr
+			: tileset->getTile(object.getGid() - tileset->getFirstgid() + 1);
+		if (tile == nullptr || object.getRotation() != 0.0f || object.getFlipFlags() != tson::TileFlipFlags::None) {
+			throw std::runtime_error("invalid, rotated or flipped building object " + std::to_string(object.getId()));
+		}
+		// Tileson's drawing rectangle uses the map tile size, not the tileset's sprite size.
+		const auto& tileSize = tileset->getTileSize();
+		const int columns = tileset->getColumns();
+		if (columns <= 0 || tileSize.x <= 0 || tileSize.y <= 0) {
+			throw std::runtime_error("invalid building tileset");
+		}
+		const int localId = static_cast<int>(object.getGid() - tileset->getFirstgid());
+		const int column = localId % columns;
+		const int row = localId / columns;
+		const auto spacing = tileset->getMarginSpacingOffset({ column, row });
+		const SDL_Rect source{ column * tileSize.x + spacing.x, row * tileSize.y + spacing.y, tileSize.x, tileSize.y };
+		const auto& size = object.getSize();
+		const int left = object.getPosition().x;
+		const int top = object.getPosition().y - size.y;
+		if (size.x != source.w || size.y != source.h || left % cellSize != 0 || top % cellSize != 0
+			|| left < 0 || top < 0 || left + size.x > level.width * cellSize
+			|| top + size.y > level.height * cellSize) {
+			throw std::runtime_error("building must be unscaled, grid-aligned and inside the map: " + std::to_string(object.getId()));
+		}
+		auto& boxes = tile->getObjectgroup().getObjects();
+		if (boxes.empty()) throw std::runtime_error("building has no collision rectangles: " + std::to_string(object.getId()));
+		for (tson::Object& box : boxes) {
+			const auto& pos = box.getPosition();
+			const auto& extent = box.getSize();
+			if (box.getObjectType() != tson::ObjectType::Rectangle || box.getRotation() != 0.0f
+				|| pos.x < 0 || pos.y < 0 || extent.x <= 0 || extent.y <= 0
+				|| pos.x + extent.x > size.x || pos.y + extent.y > size.y
+				|| pos.x % cellSize != 0 || pos.y % cellSize != 0
+				|| extent.x % cellSize != 0 || extent.y % cellSize != 0) {
+				throw std::runtime_error("invalid building collision rectangle: " + std::to_string(object.getId()));
+			}
+			level.placements.push_back({ ObjectType::Wall,
+				{ (left + pos.x) / cellSize, (top + pos.y) / cellSize, extent.x / cellSize, extent.y / cellSize } });
+		}
+		level.tiles.push_back({ imageIndex(level, tileset->getImage().filename().string()),
+			source, { left, top, size.x, size.y }, RenderLayer::Objects });
+	}
+}
+
 LevelDefinition parseLevel(const fs::path& mapPath, int cellSize) {
 	const std::string text = readMapWithTilesetPaths(mapPath);
 	tson::Tileson tileson;
@@ -167,6 +217,9 @@ LevelDefinition parseLevel(const fs::path& mapPath, int cellSize) {
 	}
 	if (tson::Layer* props = map->getLayer(PROPS_LAYER)) {
 		addProps(level, *props, *map, cellSize);
+	}
+	if (tson::Layer* buildings = map->getLayer(BUILDINGS_LAYER)) {
+		if (buildings->isVisible()) addBuildings(level, *buildings, *map, cellSize);
 	}
 
 	const std::size_t paletteSize = sizeof(DEFAULT_PALETTE) / sizeof(DEFAULT_PALETTE[0]);

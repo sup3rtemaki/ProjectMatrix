@@ -1,9 +1,13 @@
 #define SDL_MAIN_HANDLED
 #include "lightcyclesGame.h"
+#include "level/levelLoader.h"
 #include "menu/mainMenu.h"
+#include "nlohmann/json.hpp"
 
 #include <cassert>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <random>
 #ifdef _WIN32
@@ -17,7 +21,7 @@ struct LightcyclesGameInputTest {
 		game.setResolution(1920, 1080);
 		const auto names = game.getAvailableLevelNames();
 		assert((names == std::vector<std::string>{
-			"big_map", "neon_ring", "sector_cross", "cylinder_run", "fortress_loop" }));
+			"big_map", "neon_ring", "sector_cross", "cylinder_run", "fortress_loop", "neon_district" }));
 
 		for (std::size_t mapIndex = 1; mapIndex < names.size(); ++mapIndex) {
 			GameConfig config;
@@ -28,6 +32,68 @@ struct LightcyclesGameInputTest {
 			assert(game.enemies_.size() == 5);
 			assert(game.objects_.snapshot(1).towers.size() == 4);
 			assert(game.objects_.getWallBoxes().size() > 300);
+			const auto wallCount = std::count_if(game.level_.placements.begin(), game.level_.placements.end(),
+				[](const ObjectPlacement& p) { return p.type == ObjectType::Wall; });
+			assert(game.objects_.getWallBoxes().size() == static_cast<std::size_t>(wallCount));
+			if (names[mapIndex] == "neon_district") {
+				for (const std::string image : { "building_1.png", "building_2.png", "building_3.png" }) {
+					assert(std::find(game.level_.tileImages.begin(), game.level_.tileImages.end(), image) != game.level_.tileImages.end());
+				}
+				const auto hasSprite = [&](const std::string& image, SDL_Rect source, SDL_Rect destination) {
+					return std::any_of(game.level_.tiles.begin(), game.level_.tiles.end(), [&](const TileSprite& tile) {
+						return game.level_.tileImages[tile.image] == image
+							&& tile.source.x == source.x && tile.source.y == source.y
+							&& tile.source.w == source.w && tile.source.h == source.h
+							&& tile.destination.x == destination.x && tile.destination.y == destination.y
+							&& tile.destination.w == destination.w && tile.destination.h == destination.h;
+					});
+				};
+				assert(hasSprite("building_1.png", { 0, 0, 128, 128 }, { 336, 512, 128, 128 }));
+				assert(hasSprite("building_2.png", { 0, 0, 128, 256 }, { 464, 288, 128, 256 }));
+				assert(hasSprite("building_3.png", { 0, 0, 196, 256 }, { 304, 304, 196, 256 }));
+				const auto& boxes = game.objects_.getWallBoxes();
+				assert(std::any_of(boxes.begin(), boxes.end(), [](const RectF& box) {
+					return box.x == 368.0f && box.y == 536.0f && box.w == 64.0f && box.h == 24.0f;
+				}));
+				assert(game.objects_.blocksProjectiles({ 376, 536, 8, 8 }));
+				assert(!game.objects_.blocksProjectiles({ 336, 512, 8, 8 }));
+				assert(game.objects_.blocksProjectiles({ 392, 608, 8, 8 }));
+				assert(!game.objects_.blocksProjectiles({ 368, 608, 8, 8 }));
+
+				for (const int blockY : { 288, 1184, 2080 }) {
+					for (const int blockX : { 288, 992, 1696, 2400 }) {
+						std::vector<SDL_Rect> sprites;
+						for (const TileSprite& tile : game.level_.tiles) {
+							const std::string& image = game.level_.tileImages[tile.image];
+							if ((image == "building_1.png" || image == "building_2.png" || image == "building_3.png")
+								&& tile.destination.x >= blockX && tile.destination.x + tile.destination.w <= blockX + 480
+								&& tile.destination.y >= blockY && tile.destination.y + tile.destination.h <= blockY + 544) {
+								sprites.push_back(tile.destination);
+							}
+						}
+						assert(sprites.size() == 4);
+						int overlappingPairs = 0;
+						for (std::size_t i = 0; i < sprites.size(); ++i) {
+							for (std::size_t j = i + 1; j < sprites.size(); ++j) {
+								if (SDL_HasIntersection(&sprites[i], &sprites[j])) ++overlappingPairs;
+							}
+						}
+						assert(overlappingPairs >= 3);
+					}
+				}
+				const auto roadIsClear = [&](const RectF& road) {
+					return std::none_of(boxes.begin(), boxes.end(), [&](const RectF& box) {
+						return road.x < box.x + box.w && box.x < road.x + road.w
+							&& road.y < box.y + box.h && box.y < road.y + road.h;
+					});
+				};
+				for (const int roadX : { 800, 1504, 2208 }) {
+					assert(roadIsClear({ static_cast<float>(roadX), 64.0f, 160.0f, 2816.0f }));
+				}
+				for (const int roadY : { 864, 1760 }) {
+					assert(roadIsClear({ 64.0f, static_cast<float>(roadY), 3072.0f, 288.0f }));
+				}
+			}
 
 			// Check connectivity with one tile of clearance around every fixed obstacle.
 			const int width = game.level_.width / 4;
@@ -63,6 +129,100 @@ struct LightcyclesGameInputTest {
 			assert(queue.size() * 100 >= static_cast<std::size_t>(open) * 99);
 			game.update(1.0f / 60.0f);
 		}
+	}
+
+	static void runBuildingViews(SDL_Renderer* renderer) {
+		namespace fs = std::filesystem;
+		using Json = nlohmann::json;
+		LightcyclesGame game(renderer);
+		std::ifstream mapFile(game.levelPath(5));
+		assert(mapFile.good());
+		Json map;
+		mapFile >> map;
+		for (Json& ref : map["tilesets"]) {
+			ref["source"] = (fs::path(game.resPath_) / "Tiled"
+				/ fs::path(ref["source"].get<std::string>()).filename()).string();
+		}
+		Json* buildings = nullptr;
+		for (Json& layer : map["layers"]) {
+			if (layer["name"] == "Walls") {
+				layer["data"] = Json::array();
+				for (int i = 0; i < 100 * 92; ++i) layer["data"].push_back(0);
+			}
+			else if (layer["name"] == "OProps") layer["objects"] = Json::array();
+			else if (layer["name"] == "Buildings") buildings = &layer;
+		}
+		assert(buildings != nullptr);
+		(*buildings)["objects"] = Json::array();
+
+		struct ExpectedBuilding { std::string image; SDL_Rect source; SDL_Rect destination; std::vector<SDL_Rect> boxes; };
+		std::vector<ExpectedBuilding> expected;
+		const int firstGids[] = { 129, 149, 161 };
+		const int frameCounts[] = { 10, 11, 10 };
+		for (int building = 0; building < 3; ++building) {
+			const std::string name = "building_" + std::to_string(building + 1);
+			std::ifstream tilesetFile(fs::path(game.resPath_) / "Tiled" / (name + ".json"));
+			assert(tilesetFile.good());
+			Json tileset;
+			tilesetFile >> tileset;
+			assert(tileset["tiles"].size() == static_cast<std::size_t>(frameCounts[building]));
+			const int width = tileset["tilewidth"];
+			const int height = tileset["tileheight"];
+			const int columns = tileset["columns"];
+			for (int id = 0; id < frameCounts[building]; ++id) {
+				const auto& tiles = tileset["tiles"];
+				const auto tile = std::find_if(tiles.begin(), tiles.end(),
+					[id](const Json& value) { return value["id"] == id; });
+				assert(tile != tiles.end());
+				const int slot = static_cast<int>(expected.size());
+				const int x = 128 + (slot % 8) * 384;
+				const int y = 128 + (slot / 8) * 384;
+				ExpectedBuilding item{ name + ".png",
+					{ (id % columns) * width, (id / columns) * height, width, height },
+					{ x, y, width, height }, {} };
+				for (const Json& box : (*tile)["objectgroup"]["objects"]) {
+					item.boxes.push_back({ x + box["x"].get<int>(), y + box["y"].get<int>(),
+						box["width"].get<int>(), box["height"].get<int>() });
+				}
+				assert(!item.boxes.empty());
+				expected.push_back(item);
+				(*buildings)["objects"].push_back({
+					{ "gid", firstGids[building] + id }, { "id", slot + 1 }, { "x", x }, { "y", y + height },
+					{ "width", width }, { "height", height }, { "rotation", 0 }, { "visible", true },
+					{ "name", "" }, { "type", "" }
+				});
+			}
+		}
+		const fs::path tempPath = fs::temp_directory_path()
+			/ ("projectmatrix-building-views-" + std::to_string(SDL_GetPerformanceCounter()) + ".json");
+		assert(!fs::exists(tempPath));
+		{
+			std::ofstream out(tempPath);
+			assert(out.good());
+			out << map;
+			assert(out.good());
+		}
+		const auto level = LevelLoader::load(tempPath.string(), 8);
+		fs::remove(tempPath);
+		assert(level);
+		std::size_t expectedBoxes = 0;
+		for (const ExpectedBuilding& item : expected) {
+			const auto sprite = std::find_if(level->tiles.begin(), level->tiles.end(), [&](const TileSprite& tile) {
+				return level->tileImages[tile.image] == item.image
+					&& tile.source.x == item.source.x && tile.source.y == item.source.y
+					&& tile.source.w == item.source.w && tile.source.h == item.source.h
+					&& tile.destination.x == item.destination.x && tile.destination.y == item.destination.y;
+			});
+			assert(sprite != level->tiles.end());
+			for (const SDL_Rect& box : item.boxes) {
+				assert(std::any_of(level->placements.begin(), level->placements.end(), [&](const ObjectPlacement& placement) {
+					return placement.type == ObjectType::Wall && placement.cells.x * 8 == box.x
+						&& placement.cells.y * 8 == box.y && placement.cells.w * 8 == box.w && placement.cells.h * 8 == box.h;
+				}));
+			}
+			expectedBoxes += item.boxes.size();
+		}
+		assert(level->placements.size() == expectedBoxes);
 	}
 
 	static void runMenuStartRouting(SDL_Renderer* renderer) {
@@ -660,6 +820,7 @@ int main() {
 	LightcyclesGameInputTest::run(renderer);
 	LightcyclesGameInputTest::runMenuStartRouting(renderer);
 	LightcyclesGameInputTest::runNewMaps(renderer);
+	LightcyclesGameInputTest::runBuildingViews(renderer);
 	LightcyclesGameInputTest::runLobbyMenu();
 	LightcyclesGameInputTest::runSpectator(renderer);
 	LightcyclesGameInputTest::runResolution(renderer);
