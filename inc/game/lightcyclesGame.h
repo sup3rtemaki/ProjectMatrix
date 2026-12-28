@@ -66,7 +66,9 @@ private:
 	void applyCameraSize();
 	inline static const std::string LEVELS_FOLDER = "levels/";
 	inline static const std::string TEXTURES_FOLDER = "textures/";
-	inline static const std::vector<std::string> LEVEL_FILES = { "big_map.json" }; // Tiled maps in LEVELS_FOLDER
+	inline static const std::vector<std::string> LEVEL_FILES = {
+		"big_map.json", "neon_ring.json", "sector_cross.json", "cylinder_run.json", "fortress_loop.json"
+	}; // Tiled maps in LEVELS_FOLDER
 
 	std::string levelPath(std::size_t index) const;
 	std::size_t countLevels() const;

@@ -3,30 +3,62 @@
         "height": 4300,
         "width": 2
     },
-    "activeFile": "big_map.tmx",
+    "activeFile": "cylinder_run.tmx",
     "expandedProjectPaths": [
         "."
     ],
     "fileStates": {
         "big_map.tmx": {
-            "scale": 1,
+            "scale": 0.33,
             "selectedLayer": 1,
             "viewCenter": {
-                "x": 600,
-                "y": 426
+                "x": 1440.909090909091,
+                "y": 1618.181818181818
             }
         },
         "cubes_32x32.tsx": {
             "scaleInDock": 1,
             "scaleInEditor": 1
         },
+        "cylinder_run.tmx": {
+            "scale": 0.2658621651785714,
+            "selectedLayer": 0,
+            "viewCenter": {
+                "x": 1792.2821010652253,
+                "y": 1090.7907855381225
+            }
+        },
         "cylinders_128x128.tsx": {
             "scaleInDock": 1,
             "scaleInEditor": 1
         },
+        "fortress_loop.tmx": {
+            "scale": 0.27584635416666664,
+            "selectedLayer": 0,
+            "viewCenter": {
+                "x": 1538.9001652112345,
+                "y": 1537.087561954213
+            }
+        },
+        "neon_ring.tmx": {
+            "scale": 0.33950320512820514,
+            "selectedLayer": 0,
+            "viewCenter": {
+                "x": 1250.3563842341277,
+                "y": 1248.8836440877976
+            }
+        },
         "neon_tileset.tsx": {
             "scaleInDock": 1,
             "scaleInEditor": 1
+        },
+        "sector_cross.tmx": {
+            "scale": 0.275708912037037,
+            "selectedLayer": 0,
+            "viewCenter": {
+                "x": 1728.272026027182,
+                "y": 1218.6766017736268
+            }
         },
         "tower_1.tsx": {
             "scaleInDock": 1,
@@ -49,17 +81,25 @@
         "tower_1.tsx",
         "walls.tsx",
         "cubes_32x32.tsx",
-        "cylinders_128x128.tsx"
+        "cylinders_128x128.tsx",
+        "cylinder_run.tmx",
+        "fortress_loop.tmx",
+        "neon_ring.tmx",
+        "sector_cross.tmx"
     ],
     "project": "ProjectMatrix.tiled-project",
     "property.type": "int",
     "recentFiles": [
-        "cylinders_128x128.tsx",
-        "cubes_32x32.tsx",
-        "walls.tsx",
-        "tower_1.tsx",
+        "big_map.tmx",
         "neon_tileset.tsx",
-        "big_map.tmx"
+        "tower_1.tsx",
+        "walls.tsx",
+        "cubes_32x32.tsx",
+        "cylinders_128x128.tsx",
+        "sector_cross.tmx",
+        "neon_ring.tmx",
+        "fortress_loop.tmx",
+        "cylinder_run.tmx"
     ],
     "tileset.lastUsedFormat": "tsx",
     "tileset.tileSize": {

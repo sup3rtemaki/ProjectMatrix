@@ -12,6 +12,59 @@
 #endif
 
 struct LightcyclesGameInputTest {
+	static void runNewMaps(SDL_Renderer* renderer) {
+		LightcyclesGame game(renderer);
+		game.setResolution(1920, 1080);
+		const auto names = game.getAvailableLevelNames();
+		assert((names == std::vector<std::string>{
+			"big_map", "neon_ring", "sector_cross", "cylinder_run", "fortress_loop" }));
+
+		for (std::size_t mapIndex = 1; mapIndex < names.size(); ++mapIndex) {
+			GameConfig config;
+			config.levelIndex = mapIndex;
+			config.aiCount = 5;
+			assert(game.startMatch(config));
+			assert(game.level_.name == names[mapIndex]);
+			assert(game.enemies_.size() == 5);
+			assert(game.objects_.snapshot(1).towers.size() == 4);
+			assert(game.objects_.getWallBoxes().size() > 300);
+
+			// Check connectivity with one tile of clearance around every fixed obstacle.
+			const int width = game.level_.width / 4;
+			const int height = game.level_.height / 4;
+			std::vector<bool> blocked(width * height, false);
+			for (const ObjectPlacement& placement : game.level_.placements) {
+				const SDL_Rect& box = placement.cells;
+				for (int y = std::max(0, box.y / 4 - 1); y <= std::min(height - 1, (box.y + box.h - 1) / 4 + 1); ++y) {
+					for (int x = std::max(0, box.x / 4 - 1); x <= std::min(width - 1, (box.x + box.w - 1) / 4 + 1); ++x) {
+						blocked[y * width + x] = true;
+					}
+				}
+			}
+			const int open = static_cast<int>(std::count(blocked.begin(), blocked.end(), false));
+			assert(open > width * height / 2);
+			const auto first = std::find(blocked.begin(), blocked.end(), false);
+			assert(first != blocked.end());
+			std::vector<int> queue{ static_cast<int>(first - blocked.begin()) };
+			blocked[queue.front()] = true;
+			for (std::size_t i = 0; i < queue.size(); ++i) {
+				const int x = queue[i] % width;
+				const int y = queue[i] / width;
+				const SDL_Point neighbors[] = { { x - 1, y }, { x + 1, y }, { x, y - 1 }, { x, y + 1 } };
+				for (const SDL_Point& next : neighbors) {
+					if (next.x < 0 || next.x >= width || next.y < 0 || next.y >= height) continue;
+					const int index = next.y * width + next.x;
+					if (!blocked[index]) {
+						blocked[index] = true;
+						queue.push_back(index);
+					}
+				}
+			}
+			assert(queue.size() * 100 >= static_cast<std::size_t>(open) * 99);
+			game.update(1.0f / 60.0f);
+		}
+	}
+
 	static void runMenuStartRouting(SDL_Renderer* renderer) {
 		LightcyclesGame game(renderer);
 		MainMenu menu;
@@ -606,6 +659,7 @@ int main() {
 	assert(renderer != nullptr);
 	LightcyclesGameInputTest::run(renderer);
 	LightcyclesGameInputTest::runMenuStartRouting(renderer);
+	LightcyclesGameInputTest::runNewMaps(renderer);
 	LightcyclesGameInputTest::runLobbyMenu();
 	LightcyclesGameInputTest::runSpectator(renderer);
 	LightcyclesGameInputTest::runResolution(renderer);
