@@ -280,7 +280,7 @@ struct LightcyclesGameInputTest {
 			{ "1", "Host", false, 0, true }, { "2", "Client", false, 1, false }
 		};
 		menu.updateLobby({ 0, 0, 2, false }, unready);
-		for (int i = 0; i < 4; ++i) menu.onIndexDown();
+		for (int i = 0; i < 6; ++i) menu.onIndexDown();
 		menu.onSelect();
 		assert(starts == 0);
 		auto ready = unready;
@@ -304,7 +304,7 @@ struct LightcyclesGameInputTest {
 		menu.onIndexDown();
 		menu.onIndexRight();
 		assert(menu.currentConfig().colorIndex == 1);
-		for (int i = 0; i < 3; ++i) menu.onIndexDown();
+		for (int i = 0; i < 4; ++i) menu.onIndexDown();
 		menu.onSelect();
 		assert(menu.lobbyReady() && starts == 1);
 		menu.onSelect();
@@ -404,6 +404,7 @@ struct LightcyclesGameInputTest {
 		game.level_.height = 200;
 		game.objects_.reset(game.level_, {}, {});
 		game.player_.reset({ 100, 100 }, Direction::East);
+		game.player_.updateSpawnProtection(1.0f);
 		game.onlineMatch_.enabled = true;
 
 		sendKey(game, SDL_SCANCODE_W, true);
@@ -438,10 +439,12 @@ struct LightcyclesGameInputTest {
 		assert(std::abs(game.player_.headingDegrees() - heading) < 0.001f);
 
 		game.player_.reset({ 100, 50 }, Direction::East);
+		game.player_.updateSpawnProtection(1.0f);
 		game.enemies_.emplace_back(SDL_Color{ 0, 0, 0, 255 }, SDL_Color{ 255, 0, 0, 255 }, nullptr, 8);
 		game.brains_.push_back(createEnemyBrain(EnemyPersonality::Aggressor));
 		Cycle& enemy = game.enemies_.front();
 		enemy.reset({ 100, 100 }, Direction::East);
+		enemy.updateSpawnProtection(1.0f);
 		game.moveCycle(enemy, game.brains_.front().get(), 0, 0.05f);
 		const float firstTurn = enemy.headingDegrees();
 		assert(firstTurn > 0.1f && firstTurn < 359.9f);
@@ -451,11 +454,13 @@ struct LightcyclesGameInputTest {
 		assert(enemy.trail().getSegments(&enemy).size() > 1);
 		game.brains_.front()->resetDriving();
 		enemy.respawn({ 100, 100 }, Direction::East);
+		enemy.updateSpawnProtection(1.0f);
 		assert(std::abs(enemy.headingDegrees()) < 0.001f);
 
 		game.level_.placements.push_back({ ObjectType::Wall, { 109, 95, 1, 11 } });
 		game.objects_.reset(game.level_, {}, std::vector<std::uint8_t>(200 * 200, 0));
 		game.player_.reset({ 150, 100 }, Direction::East);
+		game.player_.updateSpawnProtection(1.0f);
 		game.brains_.front()->resetDriving();
 		for (int i = 0; i < 50 && enemy.alive(); ++i) {
 			game.moveCycle(enemy, game.brains_.front().get(), 0, 0.02f);
@@ -522,11 +527,13 @@ struct LightcyclesGameInputTest {
 		game.level_.height = 200;
 		game.objects_.reset(game.level_, {}, {});
 		game.player_.reset({ 30, 30 }, Direction::East);
+		game.player_.updateSpawnProtection(1.0f);
 		game.onlineMatch_.enabled = true;
 		game.onlineMatch_.host = true;
 		for (int i = 0; i < enemyCount; ++i) {
 			game.enemies_.emplace_back(SDL_Color{ 0, 0, 0, 255 }, SDL_Color{ 255, 0, 0, 255 }, nullptr, 8);
 			game.enemies_.back().reset({ 30 + i * 120, 150 }, Direction::East);
+			game.enemies_.back().updateSpawnProtection(1.0f);
 			game.brains_.push_back(createEnemyBrain(EnemyPersonality::Aggressor));
 		}
 		const std::uint64_t id = 0x110000100000001ull;
@@ -534,6 +541,7 @@ struct LightcyclesGameInputTest {
 		remote.cycle = std::make_unique<Cycle>(SDL_Color{ 0, 0, 0, 255 },
 			SDL_Color{ 0, 255, 0, 255 }, nullptr, 8);
 		remote.cycle->reset({ 100, 100 }, Direction::East);
+		remote.cycle->updateSpawnProtection(1.0f);
 		remote.connected = true;
 		Cycle* cycle = remote.cycle.get();
 		game.remoteCycles_.emplace(id, std::move(remote));
@@ -571,6 +579,7 @@ struct LightcyclesGameInputTest {
 		second.cycle = std::make_unique<Cycle>(SDL_Color{ 0, 0, 0, 255 },
 			SDL_Color{ 0, 0, 255, 255 }, nullptr, 8);
 		second.cycle->reset(cycle->position(), Direction::East);
+		second.cycle->updateSpawnProtection(1.0f);
 		second.connected = true;
 		Cycle* secondCycle = second.cycle.get();
 		game.remoteCycles_.emplace(secondId, std::move(second));
@@ -611,6 +620,7 @@ struct LightcyclesGameInputTest {
 		assert(state.towers[0].placement.x == 25 && state.towers[0].placement.y == 25);
 		Cycle target({ 0, 0, 0, 255 }, { 255, 0, 0, 255 }, nullptr, 8);
 		target.reset({ 45, 32 }, Direction::East);
+		target.updateSpawnProtection(1.0f);
 		bool fired = false;
 		for (int i = 0; i < 30 && !fired; ++i) {
 			host.update(0.1f, occupied, { &target });
@@ -671,17 +681,20 @@ struct LightcyclesGameInputTest {
 		host.onlineMatch_.enabled = true;
 		host.onlineMatch_.host = true;
 		host.player_.reset({ 30, 30 }, Direction::East);
+		host.player_.updateSpawnProtection(1.0f);
 		LightcyclesGame::RemoteCycle remote;
 		const SDL_Color glow{ 10, 95, 45, 255 };
 		const SDL_Color core{ 60, 255, 130, 255 };
 		remote.cycle = std::make_unique<Cycle>(glow, core, host.cycleSkins_.forColor(core), 8);
 		remote.cycle->reset({ 100, 100 }, Direction::East);
+		remote.cycle->updateSpawnProtection(1.0f);
 		remote.cycle->effects().apply(EffectType::Slow, 3.0f);
 		remote.cycle->addScore(7);
 		remote.connected = true;
 		host.remoteCycles_.emplace(clientId, std::move(remote));
 		host.enemies_.emplace_back(glow, core, host.cycleSkins_.forColor(core), 8);
 		host.enemies_.back().reset({ 160, 160 }, Direction::North);
+		host.enemies_.back().updateSpawnProtection(1.0f);
 		host.brains_.push_back(createEnemyBrain(EnemyPersonality::Aggressor));
 		assert(host.remoteInputs_.addPlayer(clientId));
 		const auto input = deserializeDrivingInput(serializeDrivingInput({ 1, { true, false, false, true } }));
@@ -834,4 +847,5 @@ int main() {
 	SDL_FreeSurface(surface);
 	SDL_Quit();
 	std::cout << "Game input tests passed\n";
+	return 0;
 }

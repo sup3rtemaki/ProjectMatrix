@@ -59,22 +59,26 @@
             "expandedObjectLayers": [
                 6
             ],
-            "scale": 0.25,
-            "selectedLayer": 1,
+            "scale": 0.5,
+            "selectedLayer": 0,
             "viewCenter": {
-                "x": 1630,
-                "y": 1632
+                "x": 1207,
+                "y": 664
             }
         },
         "neon_ring.tmx": {
-            "scale": 0.33950320512820514,
+            "scale": 2,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 1245.938163795138,
-                "y": 1247.410903941468
+                "x": 1248,
+                "y": 1247.75
             }
         },
         "neon_tileset.tsx": {
+            "scaleInDock": 1,
+            "scaleInEditor": 1
+        },
+        "road_1.tsx": {
             "scaleInDock": 1,
             "scaleInEditor": 1
         },
@@ -82,8 +86,8 @@
             "scale": 0.275708912037037,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 1724.6450123314269,
-                "y": 1211.422574382117
+                "x": 1726.4585191793044,
+                "y": 1213.2360812299942
             }
         },
         "tower_1.tsx": {
@@ -97,6 +101,7 @@
     },
     "last.exportedFilePath": "D:/Workspaces/Cpp/ProjectMatrix/res/levels",
     "last.imagePath": "D:/Workspaces/Cpp/ProjectMatrix/res/textures",
+    "lastUsedTilesetExportFilter": "Ficheiros de conjunto de blocos JSON (*.tsj *.json)",
     "map.height": 90,
     "map.lastUsedExportFilter": "Ficheiros de mapa JSON (*.tmj *.json)",
     "map.lastUsedFormat": "tmx",
@@ -113,9 +118,7 @@
         "neon_ring.tmx",
         "sector_cross.tmx",
         "neon_district.tmx",
-        "building_1.tsx",
-        "building_2.json",
-        "building_3.tsx"
+        "road_1.tsx"
     ],
     "project": "ProjectMatrix.tiled-project",
     "property.type": "int",
@@ -130,8 +133,8 @@
         "fortress_loop.tmx",
         "neon_ring.tmx",
         "sector_cross.tmx",
-        "building_3.tsx",
-        "building_2.json"
+        "road_1.tsx",
+        "neon_district.tmx"
     ],
     "tileset.lastUsedFormat": "tsx",
     "tileset.tileSize": {
