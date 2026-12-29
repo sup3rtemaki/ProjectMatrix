@@ -83,7 +83,7 @@ private:
 		const RenderContext& context);
 	void clearCycleNameTags();
 
-	ArenaView buildArenaView() const;
+	ArenaView buildArenaView(const Cycle* perspective = nullptr) const;
 	bool checkCycleCollision(const Cycle& cycle, Vec2 before, Vec2 after, Cycle*& outKiller);
 	void updateCycles(float elapsedSeconds);
 	void moveCycle(Cycle& cycle, EnemyBrain* brain, std::size_t enemyIndex, float elapsedSeconds,
@@ -97,11 +97,14 @@ private:
 	void synchronizeRemoteCycles(const std::vector<std::uint64_t>& members, float elapsedSeconds);
 	bool spawnRemoteCycle(Cycle& cycle);
 	void handleCycleCrash(Cycle& cycle);
-	void updateCycleRespawn(Cycle& cycle, float elapsedSeconds);
+	void updateCycleRespawn(Cycle& cycle, float elapsedSeconds, float protectionElapsedSeconds);
 	bool findSafeRespawn(SDL_Point& outCell, Direction& outDir, bool allowFallback = true);
 	void respawnCycle(Cycle& cycle);
 	void crashCollidingHeads();
 	void updateResult();
+	void updateTeamClock(float elapsedSeconds);
+	void awardTrailKill(Cycle& victim, Cycle& killer);
+	void setCycleTeam(Cycle& cycle, Team team);
 	void reset();
 	void setDrawColor(SDL_Color color) const;
 
@@ -172,4 +175,11 @@ private:
 	bool steeringLeft_ = false;
 	bool steeringRight_ = false;
 	GameConfig activeConfig_;
+	std::map<std::uint64_t, Team> humanTeams_;
+	std::vector<Team> pendingTeamBots_;
+	float teamBotRetrySeconds_ = 0.0f;
+	int redScore_ = 0;
+	int blueScore_ = 0;
+	float teamSecondsRemaining_ = 180.0f;
+	bool suddenDeath_ = false;
 };

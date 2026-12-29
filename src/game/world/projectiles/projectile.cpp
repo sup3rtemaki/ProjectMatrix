@@ -41,7 +41,7 @@ void Projectile::tick(float elapsedSeconds, const std::vector<Cycle*>& cycles, c
 			return;
 		}
 		for (Cycle* cycle : cycles) {
-			if (cycle != nullptr && cycle->alive() && !cycle->isRespawning() && !cycle->isEliminated()
+			if (cycle != nullptr && cycle->alive() && !cycle->isRespawning() && !cycle->isSpawnProtected() && !cycle->isEliminated()
 				&& hits(*cycle)) {
 				cycle->crash();
 				active = false;

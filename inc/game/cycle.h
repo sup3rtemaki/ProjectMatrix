@@ -29,6 +29,7 @@ public:
 	static constexpr float TURN_SPEED = 180.0f; // degrees per second
 	static constexpr float TRAIL_CURVE_SAMPLE_DISTANCE = 4.0f;
 	static constexpr float TURN_GRACE_DISTANCE = 12.0f; // pixels travelled after a turn before the nose box counts for terrain
+	static constexpr float SPAWN_PROTECTION_SECONDS = 1.0f;
 
 	// animSet is shared and owned by the caller.
 	Cycle(SDL_Color glowColor, SDL_Color coreColor, AnimationSet* animSet, int cellSize);
@@ -76,10 +77,15 @@ public:
 	int score() const { return score_; }
 	void addScore(int points = 1) { score_ += points; }
 	void setScore(int score) { score_ = score; }
+	Team team() const { return team_; }
+	void setTeam(Team team) { team_ = team; }
+	void setAppearance(SDL_Color glow, SDL_Color core, AnimationSet* animSet);
 
 	bool isRespawning() const { return respawnTimer_ > 0.0f; }
 	void startRespawn(float seconds) { respawnTimer_ = seconds; }
 	void updateRespawn(float dt) { if (respawnTimer_ > 0.0f) respawnTimer_ -= dt; }
+	bool isSpawnProtected() const { return spawnProtectionTimer_ > 0.0f; }
+	void updateSpawnProtection(float dt) { if (spawnProtectionTimer_ > 0.0f) spawnProtectionTimer_ -= dt; }
 
 	// Current speed in pixels per second, including active boosts.
 	float speed() const { return currentSpeed_ * effects_.speedMultiplier(); }
@@ -114,6 +120,8 @@ private:
 	int cellSize_;
 	int lives_ = INITIAL_LIVES;
 	int score_ = 0;
+	Team team_ = Team::None;
 	float respawnTimer_ = 0.0f;
+	float spawnProtectionTimer_ = 0.0f;
 	bool alive_ = true;
 };

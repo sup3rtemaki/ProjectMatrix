@@ -47,6 +47,7 @@ void Cycle::reset(SDL_Point start, Direction direction) {
 	alive_ = true;
 	lives_ = INITIAL_LIVES;
 	respawnTimer_ = 0.0f;
+	spawnProtectionTimer_ = SPAWN_PROTECTION_SECONDS;
 	changeAnimation(0, true);
 }
 
@@ -62,7 +63,15 @@ void Cycle::respawn(SDL_Point start, Direction direction) {
 	effects_.clear();
 	alive_ = true;
 	respawnTimer_ = 0.0f;
+	spawnProtectionTimer_ = SPAWN_PROTECTION_SECONDS;
 	changeAnimation(0, true);
+}
+
+void Cycle::setAppearance(SDL_Color glow, SDL_Color core, AnimationSet* animationSet) {
+	glowColor_ = glow;
+	coreColor_ = core;
+	animSet = animationSet;
+	changeAnimation(state, true);
 }
 
 void Cycle::clearTrail() {
@@ -304,6 +313,8 @@ SnapshotCycle Cycle::snapshot(SnapshotCycleKind kind, std::uint64_t id) const {
 	result.glow = { glowColor_.r, glowColor_.g, glowColor_.b, glowColor_.a };
 	result.core = { coreColor_.r, coreColor_.g, coreColor_.b, coreColor_.a };
 	result.animationFrame = currentFrame == nullptr ? 0 : static_cast<std::uint32_t>(currentFrame->frameNumber);
+	result.team = team_;
+	result.spawnProtected = isSpawnProtected();
 	result.trail.reserve(trail_.vertices().size());
 	for (const Vec2 point : trail_.vertices()) result.trail.push_back({ point.x, point.y });
 	return result;
@@ -336,8 +347,10 @@ bool Cycle::applyVisualSnapshot(const SnapshotCycle& snapshot) {
 	currentSpeed_ = snapshot.speed;
 	lives_ = static_cast<int>(snapshot.lives);
 	score_ = static_cast<int>(snapshot.score);
+	team_ = snapshot.team;
 	alive_ = snapshot.alive;
 	respawnTimer_ = snapshot.respawning ? 1.0f : 0.0f;
+	spawnProtectionTimer_ = snapshot.spawnProtected ? 1.0f : 0.0f;
 	glowColor_ = { snapshot.glow[0], snapshot.glow[1], snapshot.glow[2], snapshot.glow[3] };
 	coreColor_ = { snapshot.core[0], snapshot.core[1], snapshot.core[2], snapshot.core[3] };
 	effects_.clear();

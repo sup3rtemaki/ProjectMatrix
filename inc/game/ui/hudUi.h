@@ -22,6 +22,7 @@ struct HudState {
 	std::string levelName;
 	HudGameStatus status = HudGameStatus::Running;
 	bool isRespawning = false;
+	bool spawnProtected = false;
 	bool hasBoost = false;
 	bool hasLongTrail = false;
 	bool hasSlow = false;
@@ -29,6 +30,12 @@ struct HudState {
 	bool waiting = false;
 	bool spectating = false;
 	std::string spectatorTarget;
+	bool teamMode = false;
+	bool redTeam = true;
+	int redScore = 0;
+	int blueScore = 0;
+	int remainingSeconds = 180;
+	bool suddenDeath = false;
 };
 
 class HudUi : public Ui {

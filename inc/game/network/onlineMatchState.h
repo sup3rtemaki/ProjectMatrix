@@ -1,5 +1,7 @@
 #pragma once
 
+#include "team.h"
+
 #include <cstdint>
 #include <array>
 #include <map>
@@ -87,6 +89,8 @@ struct SnapshotCycle {
 	std::array<std::uint8_t, 4> core{};
 	std::uint32_t animationFrame = 0;
 	std::vector<SnapshotPoint> trail;
+	Team team = Team::None;
+	bool spawnProtected = false;
 };
 
 struct CycleSnapshot {
@@ -167,11 +171,20 @@ enum class OnlinePhase : std::uint8_t {
 	Finished
 };
 
+struct TeamMatchSnapshot {
+	std::uint32_t remainingMilliseconds = 0;
+	std::uint32_t redScore = 0;
+	std::uint32_t blueScore = 0;
+	bool suddenDeath = false;
+	Team winner = Team::None;
+};
+
 struct OnlineFrame {
 	std::uint16_t levelIndex = 0;
 	OnlinePhase phase = OnlinePhase::Waiting;
 	CycleSnapshot cycles;
 	WorldSnapshot world;
+	std::optional<TeamMatchSnapshot> teamMatch;
 };
 
 // Two reliable ordered messages keep each payload under Steam's 64 KiB limit.
@@ -186,6 +199,7 @@ private:
 	struct Header {
 		std::uint16_t levelIndex = 0;
 		OnlinePhase phase = OnlinePhase::Waiting;
+		std::optional<TeamMatchSnapshot> teamMatch;
 	};
 	std::optional<Header> cycleHeader_;
 	std::optional<Header> worldHeader_;

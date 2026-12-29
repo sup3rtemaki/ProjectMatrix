@@ -33,7 +33,9 @@ bool validSnapshot(const CycleSnapshot& snapshot) {
 			|| cycle.heading < 0.0f || cycle.heading >= 360.0f
 			|| !std::isfinite(cycle.speed) || cycle.speed < 0.0f || cycle.speed > MAX_SNAPSHOT_SPEED
 			|| cycle.score > static_cast<std::uint32_t>(std::numeric_limits<int>::max())
+			|| static_cast<unsigned int>(cycle.team) > static_cast<unsigned int>(Team::Blue)
 			|| cycle.lives > 3 || cycle.animationFrame > 0xffffu || (cycle.alive && cycle.respawning)
+			|| (cycle.spawnProtected && (!cycle.alive || cycle.respawning))
 			|| cycle.trail.size() > CycleSnapshot::MAX_TRAIL_POINTS) return false;
 		for (const SnapshotPoint& point : cycle.trail) {
 			if (!validPoint(point)) return false;
@@ -109,6 +111,23 @@ bool validWorldSnapshot(const WorldSnapshot& snapshot) {
 		}
 	}
 	return true;
+}
+
+bool validTeamMatch(const TeamMatchSnapshot& state, OnlinePhase phase) {
+	return state.remainingMilliseconds <= 180000
+		&& state.redScore <= static_cast<std::uint32_t>(std::numeric_limits<int>::max())
+		&& state.blueScore <= static_cast<std::uint32_t>(std::numeric_limits<int>::max())
+		&& (!state.suddenDeath || state.remainingMilliseconds == 0)
+		&& (phase == OnlinePhase::Finished
+			? state.remainingMilliseconds == 0 && state.redScore != state.blueScore
+				&& state.winner == (state.redScore > state.blueScore ? Team::Red : Team::Blue)
+			: state.winner == Team::None);
+}
+
+bool sameTeamMatch(const std::optional<TeamMatchSnapshot>& a, const std::optional<TeamMatchSnapshot>& b) {
+	if (a.has_value() != b.has_value()) return false;
+	return !a || (a->remainingMilliseconds == b->remainingMilliseconds && a->redScore == b->redScore
+		&& a->blueScore == b->blueScore && a->suddenDeath == b->suddenDeath && a->winner == b->winner);
 }
 
 void writeCellRect(SnapshotWriter& writer, const SnapshotCellRect& cells) {
@@ -241,7 +260,8 @@ std::optional<std::string> serializeCycleSnapshot(const CycleSnapshot& snapshot)
 		writer.integer(cycle.score, 4);
 		writer.integer(cycle.lives, 1);
 		const std::uint8_t flags = (cycle.alive ? 1 : 0) | (cycle.respawning ? 2 : 0)
-			| (cycle.boost ? 4 : 0) | (cycle.longTrail ? 8 : 0) | (cycle.slow ? 16 : 0);
+			| (cycle.boost ? 4 : 0) | (cycle.longTrail ? 8 : 0) | (cycle.slow ? 16 : 0)
+			| (static_cast<std::uint8_t>(cycle.team) << 5) | (cycle.spawnProtected ? 128 : 0);
 		writer.integer(flags, 1);
 		for (std::uint8_t value : cycle.glow) writer.integer(value, 1);
 		for (std::uint8_t value : cycle.core) writer.integer(value, 1);
@@ -284,12 +304,14 @@ std::optional<CycleSnapshot> deserializeCycleSnapshot(const std::string& payload
 		cycle.score = static_cast<std::uint32_t>(value);
 		if (!reader.integer(value, 1)) return reject();
 		cycle.lives = static_cast<std::uint32_t>(value);
-		if (!reader.integer(value, 1) || (value & ~0x1fu) != 0) return reject();
+		if (!reader.integer(value, 1) || ((value >> 5) & 3u) > 2) return reject();
 		cycle.alive = (value & 1) != 0;
 		cycle.respawning = (value & 2) != 0;
 		cycle.boost = (value & 4) != 0;
 		cycle.longTrail = (value & 8) != 0;
 		cycle.slow = (value & 16) != 0;
+		cycle.team = static_cast<Team>((value >> 5) & 3u);
+		cycle.spawnProtected = (value & 128) != 0;
 		for (std::uint8_t& color : cycle.glow) {
 			if (!reader.integer(value, 1)) return reject();
 			color = static_cast<std::uint8_t>(value);
@@ -324,7 +346,8 @@ bool SnapshotSequence::accept(std::uint32_t sequence) {
 
 std::optional<std::array<std::string, 2>> serializeOnlineFrame(const OnlineFrame& frame) {
 	if (frame.cycles.sequence != frame.world.sequence
-		|| static_cast<unsigned int>(frame.phase) > static_cast<unsigned int>(OnlinePhase::Finished)) {
+		|| static_cast<unsigned int>(frame.phase) > static_cast<unsigned int>(OnlinePhase::Finished)
+		|| (frame.teamMatch && !validTeamMatch(*frame.teamMatch, frame.phase))) {
 		std::cerr << "[OnlineMatch] Inconsistent frame metadata" << std::endl;
 		return std::nullopt;
 	}
@@ -333,11 +356,20 @@ std::optional<std::array<std::string, 2>> serializeOnlineFrame(const OnlineFrame
 	if (!cycles || !world) return std::nullopt;
 	std::array<std::string, 2> result;
 	for (std::size_t i = 0; i < result.size(); ++i) {
-		result[i].push_back(1);
+		result[i].push_back(frame.teamMatch ? 2 : 1);
 		result[i].push_back(static_cast<char>(i));
 		result[i].push_back(static_cast<char>(frame.levelIndex & 0xffu));
 		result[i].push_back(static_cast<char>((frame.levelIndex >> 8) & 0xffu));
 		result[i].push_back(static_cast<char>(frame.phase));
+		if (frame.teamMatch) {
+			SnapshotWriter metadata;
+			metadata.integer(frame.teamMatch->remainingMilliseconds, 4);
+			metadata.integer(frame.teamMatch->redScore, 4);
+			metadata.integer(frame.teamMatch->blueScore, 4);
+			metadata.integer(frame.teamMatch->suddenDeath ? 1 : 0, 1);
+			metadata.integer(static_cast<std::uint8_t>(frame.teamMatch->winner), 1);
+			result[i] += metadata.take();
+		}
 		result[i] += i == 0 ? *cycles : *world;
 		if (result[i].size() > CycleSnapshot::MAX_BYTES) {
 			std::cerr << "[OnlineMatch] Frame part exceeds transport limit" << std::endl;
@@ -356,25 +388,50 @@ void OnlineFrameAssembler::reset() {
 
 std::optional<OnlineFrame> OnlineFrameAssembler::accept(const std::string& payload) {
 	if (payload.size() < 5 || payload.size() > CycleSnapshot::MAX_BYTES
-		|| static_cast<unsigned char>(payload[0]) != 1
+		|| (static_cast<unsigned char>(payload[0]) != 1 && static_cast<unsigned char>(payload[0]) != 2)
 		|| static_cast<unsigned char>(payload[1]) > 1
 		|| static_cast<unsigned char>(payload[4]) > static_cast<unsigned char>(OnlinePhase::Finished)) {
 		std::cerr << "[OnlineMatch] Invalid frame part header" << std::endl;
 		return std::nullopt;
 	}
-	const Header header{
+	Header header{
 		static_cast<std::uint16_t>(static_cast<unsigned char>(payload[2])
 			| (static_cast<unsigned int>(static_cast<unsigned char>(payload[3])) << 8)),
 		static_cast<OnlinePhase>(static_cast<unsigned char>(payload[4]))
 	};
+	std::size_t offset = 5;
+	if (static_cast<unsigned char>(payload[0]) == 2) {
+		const auto rejectTeam = []() -> std::optional<OnlineFrame> {
+			std::cerr << "[OnlineMatch] Invalid team match metadata" << std::endl;
+			return std::nullopt;
+		};
+		if (payload.size() < 19) return rejectTeam();
+		const std::string metadataBytes = payload.substr(5, 14);
+		SnapshotReader metadata(metadataBytes);
+		TeamMatchSnapshot state;
+		std::uint64_t value;
+		if (!metadata.integer(value, 4)) return rejectTeam();
+		state.remainingMilliseconds = static_cast<std::uint32_t>(value);
+		if (!metadata.integer(value, 4)) return rejectTeam();
+		state.redScore = static_cast<std::uint32_t>(value);
+		if (!metadata.integer(value, 4)) return rejectTeam();
+		state.blueScore = static_cast<std::uint32_t>(value);
+		if (!metadata.integer(value, 1) || value > 1) return rejectTeam();
+		state.suddenDeath = value != 0;
+		if (!metadata.integer(value, 1) || value > static_cast<std::uint8_t>(Team::Blue)) return rejectTeam();
+		state.winner = static_cast<Team>(value);
+		if (!validTeamMatch(state, header.phase)) return rejectTeam();
+		header.teamMatch = state;
+		offset = 19;
+	}
 	if (payload[1] == 0) {
-		auto parsed = deserializeCycleSnapshot(payload.substr(5));
+		auto parsed = deserializeCycleSnapshot(payload.substr(offset));
 		if (!parsed) return std::nullopt;
 		cycles_ = std::move(*parsed);
 		cycleHeader_ = header;
 	}
 	else {
-		auto parsed = deserializeWorldSnapshot(payload.substr(5));
+		auto parsed = deserializeWorldSnapshot(payload.substr(offset));
 		if (!parsed) return std::nullopt;
 		world_ = std::move(*parsed);
 		worldHeader_ = header;
@@ -386,12 +443,14 @@ std::optional<OnlineFrame> OnlineFrameAssembler::accept(const std::string& paylo
 		else { cycles_.reset(); cycleHeader_.reset(); }
 		return std::nullopt;
 	}
-	if (cycleHeader_->levelIndex != worldHeader_->levelIndex || cycleHeader_->phase != worldHeader_->phase) {
+	if (cycleHeader_->levelIndex != worldHeader_->levelIndex || cycleHeader_->phase != worldHeader_->phase
+		|| !sameTeamMatch(cycleHeader_->teamMatch, worldHeader_->teamMatch)) {
 		std::cerr << "[OnlineMatch] Frame parts disagree on metadata" << std::endl;
 		reset();
 		return std::nullopt;
 	}
 	OnlineFrame frame{ header.levelIndex, header.phase, std::move(*cycles_), std::move(*world_) };
+	frame.teamMatch = header.teamMatch;
 	reset();
 	return frame;
 }

@@ -1,10 +1,43 @@
 #pragma once
 
+#include "team.h"
 #include "SDL.h"
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
+
+enum class GameMode : std::uint8_t {
+	FreeForAll,
+	TeamDeathmatch
+};
+
+inline std::optional<std::vector<Team>> assignTeamSlots(const std::vector<Team>& preferences) {
+	if (preferences.empty() || preferences.size() > 6) return std::nullopt;
+	std::vector<Team> teams;
+	int red = 0;
+	int blue = 0;
+	for (Team team : preferences) {
+		if (team != Team::Red && team != Team::Blue) return std::nullopt;
+		if (team == Team::Red && red == 3) team = Team::Blue;
+		if (team == Team::Blue && blue == 3) team = Team::Red;
+		teams.push_back(team);
+		if (team == Team::Red) ++red;
+		else ++blue;
+	}
+	while (teams.size() < 6) {
+		const Team team = red < 3 ? Team::Red : Team::Blue;
+		teams.push_back(team);
+		if (team == Team::Red) ++red;
+		else ++blue;
+	}
+	return teams;
+}
 
 struct GameConfig {
 	std::string gameMode = "Free For All";
+	GameMode mode = GameMode::FreeForAll;
+	Team team = Team::Red;
 	bool onlineMode = false;
 	std::size_t levelIndex = 0;
 	std::string levelName = "Open Arena";

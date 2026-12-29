@@ -109,6 +109,8 @@ int main(int, char**) {
 		std::uint64_t lobbyOwner = 0;
 		std::string lastSettings;
 		int lastColor = -1;
+		Team lastTeam = Team::None;
+		GameMode lastMode = GameMode::FreeForAll;
 		bool lastReady = false;
 		bool wasInMatch = false;
 
@@ -120,8 +122,14 @@ int main(int, char**) {
 					return;
 				}
 				const auto& peers = steamSession.peers();
+				if (config.mode == GameMode::TeamDeathmatch && peers.size() > 6) {
+					mainMenu.setLobbyMessage("TEAM DEATHMATCH SUPPORTS UP TO 6 PLAYERS");
+					return;
+				}
 				if (peers.empty() || std::any_of(peers.begin(), peers.end(),
-					[](const SteamPeerInfo& peer) { return !peer.isHost && (!peer.ready || peer.colorIndex < 0); })) {
+					[&](const SteamPeerInfo& peer) {
+						return !peer.isHost && (!peer.ready || peer.colorIndex < 0 || peer.mode != config.mode);
+					})) {
 					mainMenu.setLobbyMessage("WAITING FOR ALL PLAYERS TO BE READY");
 					return;
 				}
@@ -146,7 +154,7 @@ int main(int, char**) {
 					mainMenu.setLobbyMessage("COULD NOT START MATCH");
 					return;
 				}
-				const LobbySettings settings{ static_cast<int>(config.levelIndex), config.aiCount, config.totalPlayers, true };
+				const LobbySettings settings{ static_cast<int>(config.levelIndex), config.aiCount, config.totalPlayers, true, config.mode };
 				if (!steamSession.publishLobbySettings(settings)) {
 					game.returnToMenu();
 					mainMenu.leaveLobbyScreen("COULD NOT START MATCH");
@@ -212,6 +220,8 @@ int main(int, char**) {
 					mainMenu.enterLobby(host);
 					lastSettings.clear();
 					lastColor = -1;
+					lastTeam = Team::None;
+					lastMode = GameMode::FreeForAll;
 					lastReady = false;
 					pendingLobby.reset();
 				}
@@ -235,16 +245,19 @@ int main(int, char**) {
 					if (steamSession.isHost()) {
 						const GameConfig& current = mainMenu.currentConfig();
 						mainMenu.updateLobby({ static_cast<int>(current.levelIndex), current.aiCount,
-							current.totalPlayers, false }, steamSession.peers());
+							current.totalPlayers, false, current.mode }, steamSession.peers());
 					}
 					const GameConfig& config = mainMenu.currentConfig();
-					if (config.colorIndex != lastColor || mainMenu.lobbyReady() != lastReady) {
-						steamSession.setLocalLobbyPlayer(mainMenu.lobbyReady(), config.colorIndex);
+					if (config.colorIndex != lastColor || config.team != lastTeam || config.mode != lastMode
+						|| mainMenu.lobbyReady() != lastReady) {
+						steamSession.setLocalLobbyPlayer(mainMenu.lobbyReady(), config.colorIndex, config.team, config.mode);
 						lastColor = config.colorIndex;
+						lastTeam = config.team;
+						lastMode = config.mode;
 						lastReady = mainMenu.lobbyReady();
 					}
 					if (steamSession.isHost()) {
-						const LobbySettings settings{ static_cast<int>(config.levelIndex), config.aiCount, config.totalPlayers, false };
+						const LobbySettings settings{ static_cast<int>(config.levelIndex), config.aiCount, config.totalPlayers, false, config.mode };
 						const std::string serialized = serializeLobbySettings(settings);
 						if (serialized != lastSettings) {
 							if (steamSession.publishLobbySettings(settings)) lastSettings = serialized;

@@ -63,8 +63,10 @@ private:
 }
 
 std::string serializeLobbySettings(const LobbySettings& settings) {
-	return "1 " + std::to_string(settings.levelIndex) + " " + std::to_string(settings.aiCount)
+	const std::string values = std::to_string(settings.levelIndex) + " " + std::to_string(settings.aiCount)
 		+ " " + std::to_string(settings.maxPlayers) + " " + (settings.started ? "1" : "0");
+	return settings.mode == GameMode::FreeForAll ? "1 " + values
+		: "2 " + values + " " + std::to_string(static_cast<int>(settings.mode));
 }
 
 std::optional<LobbySettings> deserializeLobbySettings(const std::string& data) {
@@ -73,9 +75,15 @@ std::optional<LobbySettings> deserializeLobbySettings(const std::string& data) {
 	int started = 0;
 	LobbySettings settings;
 	if (!(input >> version >> settings.levelIndex >> settings.aiCount >> settings.maxPlayers >> started)
-		|| version != 1 || settings.levelIndex < 0 || settings.levelIndex > 65535
+		|| (version != 1 && version != 2) || settings.levelIndex < 0 || settings.levelIndex > 65535
 		|| settings.aiCount < 0 || settings.aiCount > 5
 		|| settings.maxPlayers < 1 || settings.maxPlayers > 8 || (started != 0 && started != 1)) return std::nullopt;
+	if (version == 2) {
+		int mode = 0;
+		if (!(input >> mode) || mode != static_cast<int>(GameMode::TeamDeathmatch)
+			|| settings.maxPlayers > 6) return std::nullopt;
+		settings.mode = GameMode::TeamDeathmatch;
+	}
 	input >> std::ws;
 	if (!input.eof()) return std::nullopt;
 	settings.started = started == 1;
@@ -189,15 +197,31 @@ void SteamSessionService::refreshLobbyMembers() {
 		const CSteamID member = SteamMatchmaking()->GetLobbyMemberByIndex(lobby, i);
 		int ready = 0;
 		int color = -1;
+		int team = static_cast<int>(Team::Red);
+		int mode = static_cast<int>(GameMode::FreeForAll);
 		std::istringstream playerData(SteamMatchmaking()->GetLobbyMemberData(lobby, member, "player"));
 		if (!(playerData >> ready >> color) || (ready != 0 && ready != 1)
 			|| color < 0 || static_cast<std::size_t>(color) >= NUM_PLAYER_COLOR_OPTIONS) {
 			ready = 0;
 			color = -1;
 		}
+		else if (playerData >> team) {
+			if (team != static_cast<int>(Team::Red) && team != static_cast<int>(Team::Blue)) {
+				ready = 0;
+				color = -1;
+				team = static_cast<int>(Team::Red);
+			}
+			else if (playerData >> mode) {
+				if (mode != static_cast<int>(GameMode::FreeForAll) && mode != static_cast<int>(GameMode::TeamDeathmatch)) {
+					ready = 0;
+					color = -1;
+					mode = static_cast<int>(GameMode::FreeForAll);
+				}
+			}
+		}
 		peers_.push_back({ std::to_string(member.ConvertToUint64()),
 			SteamFriends()->GetFriendPersonaName(member), ready == 1, color,
-			member == SteamMatchmaking()->GetLobbyOwner(lobby) });
+			member == SteamMatchmaking()->GetLobbyOwner(lobby), static_cast<Team>(team), static_cast<GameMode>(mode) });
 	}
 }
 
@@ -581,15 +605,18 @@ void SteamSessionService::setLocalReady(bool ready) {
 	std::cout << "[SteamSession] local ready set to " << ready << "; state=" << (ready ? "Ready" : "Lobby") << std::endl;
 }
 
-void SteamSessionService::setLocalLobbyPlayer(bool ready, int colorIndex) {
+void SteamSessionService::setLocalLobbyPlayer(bool ready, int colorIndex, Team team, GameMode mode) {
 	if (!lobbyInfo_.available || colorIndex < 0
-		|| static_cast<std::size_t>(colorIndex) >= NUM_PLAYER_COLOR_OPTIONS) {
+		|| static_cast<std::size_t>(colorIndex) >= NUM_PLAYER_COLOR_OPTIONS
+		|| (team != Team::Red && team != Team::Blue)
+		|| (mode != GameMode::FreeForAll && mode != GameMode::TeamDeathmatch)) {
 		std::cerr << "[SteamSession] Cannot update lobby player" << std::endl;
 		return;
 	}
 	ready_ = ready;
 #if PROJECT_HAS_STEAMWORKS
-	const std::string value = std::to_string(ready ? 1 : 0) + " " + std::to_string(colorIndex);
+	const std::string value = std::to_string(ready ? 1 : 0) + " " + std::to_string(colorIndex)
+		+ " " + std::to_string(static_cast<int>(team)) + " " + std::to_string(static_cast<int>(mode));
 	SteamMatchmaking()->SetLobbyMemberData(CSteamID(currentLobbyId_), "player", value.c_str());
 	refreshLobbyMembers();
 #endif

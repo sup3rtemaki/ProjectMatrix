@@ -215,7 +215,7 @@ void Tower::applyCollisionBoxFromCurrentFrame() {
 }
 
 bool Tower::isTargetable(const Cycle& cycle) {
-	return cycle.alive() && !cycle.isRespawning() && !cycle.isEliminated();
+	return cycle.alive() && !cycle.isRespawning() && !cycle.isSpawnProtected() && !cycle.isEliminated();
 }
 
 // Shots leave from the middle of the sprite.

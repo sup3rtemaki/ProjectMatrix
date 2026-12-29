@@ -11,6 +11,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <set>
 
 namespace {
@@ -217,6 +218,16 @@ std::vector<std::string> LightcyclesGame::getAvailableLevelNames() const {
 }
 
 bool LightcyclesGame::startMatch(const GameConfig& config) {
+	if (config.mode != GameMode::FreeForAll && config.mode != GameMode::TeamDeathmatch) {
+		std::cerr << "[Game] Invalid game mode" << std::endl;
+		return false;
+	}
+	if (config.mode == GameMode::TeamDeathmatch
+		&& ((config.team != Team::Red && config.team != Team::Blue)
+			|| (config.onlineMode && (config.totalPlayers < 1 || config.totalPlayers > 6)))) {
+		std::cerr << "[Game] Invalid team match configuration" << std::endl;
+		return false;
+	}
 	clearCycleNameTags();
 	activeConfig_ = config;
 	onlineMatch_.reset();
@@ -227,6 +238,9 @@ bool LightcyclesGame::startMatch(const GameConfig& config) {
 	readySendTimer_ = 0.0f;
 	timeWithoutFrame_ = 0.0f;
 	readyPlayers_.clear();
+	humanTeams_.clear();
+	pendingTeamBots_.clear();
+	teamBotRetrySeconds_ = 0.0f;
 	snapshotSendTimer_ = 0.0f;
 	snapshotSendSequence_ = 0;
 	frameAssembler_.reset();
@@ -265,7 +279,8 @@ bool LightcyclesGame::startMatch(const GameConfig& config) {
 	cameraController_.target = &player_;
 
 	// Respect the configured number of AI opponents exactly. A zero-bot match must stay bot-free.
-	const int desiredAiCount = std::max(0, config.aiCount);
+	const int desiredAiCount = config.mode == GameMode::TeamDeathmatch
+		? 6 - (config.onlineMode ? config.totalPlayers : 1) : std::max(0, config.aiCount);
 	while (static_cast<int>(enemies_.size()) > desiredAiCount) {
 		enemies_.pop_back();
 		if (!brains_.empty()) {
@@ -292,6 +307,43 @@ bool LightcyclesGame::startMatch(const GameConfig& config) {
 			enemies_.emplace_back(c[0], c[1], cycleSkins_.forColor(c[1]), CELL_SIZE);
 			brains_.push_back(createEnemyBrain(p));
 			++extraIdx;
+		}
+	}
+
+	if (config.mode == GameMode::TeamDeathmatch) {
+		std::vector<Team> preferences{ config.team };
+		std::vector<std::uint64_t> humanIds;
+		if (config.onlineMode && onlineMatch_.host) {
+			const std::uint64_t localId = steamSession_->localSteamId();
+			humanIds.push_back(localId);
+			auto members = steamSession_->lobbyMemberIds();
+			std::sort(members.begin(), members.end());
+			for (const std::uint64_t id : members) {
+				if (id == localId) continue;
+				const auto& peers = steamSession_->peers();
+				const auto peer = std::find_if(peers.begin(), peers.end(),
+					[id](const SteamPeerInfo& value) { return value.steamId == std::to_string(id); });
+				if (peer == peers.end() || (peer->team != Team::Red && peer->team != Team::Blue)) {
+					std::cerr << "[Game] Missing team selection for lobby player" << std::endl;
+					return false;
+				}
+				humanIds.push_back(id);
+				preferences.push_back(peer->team);
+			}
+			if (humanIds.size() != static_cast<std::size_t>(config.totalPlayers)) {
+				std::cerr << "[Game] Lobby membership changed while assigning teams" << std::endl;
+				return false;
+			}
+		}
+		const auto teams = assignTeamSlots(preferences);
+		if (!teams) {
+			std::cerr << "[Game] Cannot assign team slots" << std::endl;
+			return false;
+		}
+		setCycleTeam(player_, (*teams)[0]);
+		for (std::size_t i = 0; i < humanIds.size(); ++i) humanTeams_[humanIds[i]] = (*teams)[i];
+		for (std::size_t i = 0; i < enemies_.size(); ++i) {
+			setCycleTeam(enemies_[i], (*teams)[preferences.size() + i]);
 		}
 	}
 
@@ -396,7 +448,7 @@ void LightcyclesGame::handleEvent(SDL_Event& event) {
 		}
 		if (event.key.keysym.scancode == SDL_SCANCODE_RETURN
 			&& result_ != GameResult::Running) {
-			if (onlineMatch_.enabled) {
+			if (onlineMatch_.enabled || activeConfig_.mode == GameMode::TeamDeathmatch) {
 				returnToMenu();
 				return;
 			}
@@ -429,7 +481,8 @@ void LightcyclesGame::update(float elapsedSeconds) {
 				const auto connected = std::count_if(remoteCycles_.begin(), remoteCycles_.end(),
 					[](const auto& entry) { return entry.second.connected; });
 				const int remainingPlayers = static_cast<int>(steamSession_->lobbyMemberIds().size());
-				if (connected + 1 >= std::max(1, std::min(activeConfig_.totalPlayers, remainingPlayers))) {
+				if (pendingTeamBots_.empty()
+					&& connected + 1 >= std::max(1, std::min(activeConfig_.totalPlayers, remainingPlayers))) {
 					if (!steamSession_->setLobbyJoinable(false)) {
 						returnToMenu();
 						return;
@@ -437,7 +490,10 @@ void LightcyclesGame::update(float elapsedSeconds) {
 					matchStarted_ = true;
 				}
 			}
-			if (matchStarted_ && result_ == GameResult::Running) updateCycles(std::min(elapsedSeconds, 0.25f));
+			if (matchStarted_ && result_ == GameResult::Running) {
+				updateCycles(elapsedSeconds);
+				if (activeConfig_.mode == GameMode::TeamDeathmatch) updateTeamClock(elapsedSeconds);
+			}
 			sendOnlineFrame(elapsedSeconds);
 		}
 		else {
@@ -445,7 +501,8 @@ void LightcyclesGame::update(float elapsedSeconds) {
 		}
 	}
 	else if (result_ == GameResult::Running) {
-		updateCycles(std::min(elapsedSeconds, 0.25f));
+		updateCycles(elapsedSeconds);
+		if (activeConfig_.mode == GameMode::TeamDeathmatch) updateTeamClock(elapsedSeconds);
 	}
 
 	updateSpectatorCamera();
@@ -545,6 +602,13 @@ void LightcyclesGame::sendOnlineFrame(float elapsedSeconds) {
 	frame.levelIndex = static_cast<std::uint16_t>(levelIndex_);
 	frame.phase = !matchStarted_ ? OnlinePhase::Waiting
 		: result_ == GameResult::Running ? OnlinePhase::Running : OnlinePhase::Finished;
+	if (activeConfig_.mode == GameMode::TeamDeathmatch) {
+		const Team winner = frame.phase == OnlinePhase::Finished
+			? (redScore_ > blueScore_ ? Team::Red : Team::Blue) : Team::None;
+		frame.teamMatch = TeamMatchSnapshot{
+			static_cast<std::uint32_t>(std::ceil(teamSecondsRemaining_ * 1000.0f)),
+			static_cast<std::uint32_t>(redScore_), static_cast<std::uint32_t>(blueScore_), suddenDeath_, winner };
+	}
 	frame.cycles = captureCycleSnapshot(localId, sequence);
 	frame.world = objects_.snapshot(sequence);
 	const auto parts = serializeOnlineFrame(frame);
@@ -567,9 +631,19 @@ bool LightcyclesGame::applyOnlineFrame(const OnlineFrame& frame, std::uint64_t l
 	};
 	if (localId == 0 || hostId == 0 || localId == hostId || frame.levelIndex != levelIndex_
 		|| frame.cycles.sequence != frame.world.sequence || !validateCycleSnapshot(frame.cycles)
+		|| (frame.teamMatch.has_value() != (activeConfig_.mode == GameMode::TeamDeathmatch))
 		|| static_cast<unsigned int>(frame.phase) > static_cast<unsigned int>(OnlinePhase::Finished)
 		|| (matchStarted_ && frame.phase == OnlinePhase::Waiting)
 		|| (result_ != GameResult::Running && frame.phase != OnlinePhase::Finished)) return reject();
+	if (frame.teamMatch) {
+		const TeamMatchSnapshot& state = *frame.teamMatch;
+		if (state.remainingMilliseconds > 180000 || state.redScore > static_cast<std::uint32_t>(std::numeric_limits<int>::max())
+			|| state.blueScore > static_cast<std::uint32_t>(std::numeric_limits<int>::max())
+			|| (state.suddenDeath && state.remainingMilliseconds != 0)
+			|| (frame.phase != OnlinePhase::Finished && state.winner != Team::None)
+			|| (frame.phase == OnlinePhase::Finished && (state.remainingMilliseconds != 0 || state.redScore == state.blueScore
+				|| state.winner != (state.redScore > state.blueScore ? Team::Red : Team::Blue)))) return reject();
+	}
 	SnapshotSequence nextSequence = receivedFrameSequence_;
 	if (!nextSequence.accept(frame.cycles.sequence)) return reject();
 	std::unique_ptr<Cycle> local;
@@ -577,7 +651,14 @@ bool LightcyclesGame::applyOnlineFrame(const OnlineFrame& frame, std::uint64_t l
 	std::map<std::pair<SnapshotCycleKind, std::uint64_t>, VisualMotion> motions;
 	bool hasHost = false;
 	int aliveCount = 0;
+	int redPlayers = 0;
+	int bluePlayers = 0;
 	for (const SnapshotCycle& state : frame.cycles.cycles) {
+		if (frame.teamMatch) {
+			if (state.team == Team::Red) ++redPlayers;
+			else if (state.team == Team::Blue) ++bluePlayers;
+			else return reject();
+		}
 		if (state.kind == SnapshotCycleKind::Human) {
 			if (std::find(members.begin(), members.end(), state.id) == members.end()) return reject();
 			if (state.id == hostId) hasHost = true;
@@ -598,6 +679,7 @@ bool LightcyclesGame::applyOnlineFrame(const OnlineFrame& frame, std::uint64_t l
 		}
 		if (previous != nullptr && previous->alive() && cycle->alive()
 			&& !previous->isRespawning() && !cycle->isRespawning()
+			&& !cycle->isSpawnProtected()
 			&& geom::distanceSq(previous->center(), cycle->center()) < 128.0f * 128.0f) {
 			const VisualMotion motion{ previous->center(), cycle->center(), previous->headingDegrees(),
 				std::remainder(cycle->headingDegrees() - previous->headingDegrees(), 360.0f) };
@@ -608,7 +690,8 @@ bool LightcyclesGame::applyOnlineFrame(const OnlineFrame& frame, std::uint64_t l
 		if (state.kind == SnapshotCycleKind::Human && state.id == localId) local = std::move(cycle);
 		else others.emplace(key, std::move(cycle));
 	}
-	if (!local || !hasHost || (frame.phase == OnlinePhase::Finished && aliveCount > 1)
+	if (!local || !hasHost || redPlayers > 3 || bluePlayers > 3
+		|| (!frame.teamMatch && frame.phase == OnlinePhase::Finished && aliveCount > 1)
 		|| !objects_.applySnapshot(frame.world)) return reject();
 	player_ = std::move(*local);
 	visualCycles_ = std::move(others);
@@ -618,9 +701,17 @@ bool LightcyclesGame::applyOnlineFrame(const OnlineFrame& frame, std::uint64_t l
 	receivedFrameSequence_ = nextSequence;
 	receivedFrame_ = true;
 	matchStarted_ = frame.phase != OnlinePhase::Waiting;
+	if (frame.teamMatch) {
+		teamSecondsRemaining_ = frame.teamMatch->remainingMilliseconds / 1000.0f;
+		redScore_ = static_cast<int>(frame.teamMatch->redScore);
+		blueScore_ = static_cast<int>(frame.teamMatch->blueScore);
+		suddenDeath_ = frame.teamMatch->suddenDeath;
+	}
 	if (frame.phase == OnlinePhase::Finished) {
-		result_ = aliveCount == 0 ? GameResult::Draw
-			: player_.isEliminated() ? GameResult::PlayerLost : GameResult::PlayerWon;
+		result_ = frame.teamMatch
+			? (frame.teamMatch->winner == player_.team() ? GameResult::PlayerWon : GameResult::PlayerLost)
+			: (aliveCount == 0 ? GameResult::Draw
+				: player_.isEliminated() ? GameResult::PlayerLost : GameResult::PlayerWon);
 	}
 	else {
 		result_ = GameResult::Running;
@@ -690,6 +781,15 @@ bool LightcyclesGame::spawnRemoteCycle(Cycle& cycle) {
 
 void LightcyclesGame::synchronizeRemoteCycles(const std::vector<std::uint64_t>& members, float elapsedSeconds) {
 	const std::uint64_t localId = steamSession_->localSteamId();
+	if (activeConfig_.mode == GameMode::TeamDeathmatch) {
+		for (auto it = humanTeams_.begin(); it != humanTeams_.end();) {
+			if (it->first != localId && std::find(members.begin(), members.end(), it->first) == members.end()) {
+				pendingTeamBots_.push_back(it->second);
+				it = humanTeams_.erase(it);
+			}
+			else ++it;
+		}
+	}
 	for (auto& remote : remoteCycles_) {
 		if (std::find(members.begin(), members.end(), remote.first) == members.end()) {
 			remote.second.connected = false;
@@ -697,6 +797,20 @@ void LightcyclesGame::synchronizeRemoteCycles(const std::vector<std::uint64_t>& 
 			remote.second.cycle->crash();
 			remote.second.cycle->clearTrail();
 		}
+	}
+	teamBotRetrySeconds_ -= elapsedSeconds;
+	while (!pendingTeamBots_.empty() && teamBotRetrySeconds_ <= 0.0f) {
+		const Team team = pendingTeamBots_.back();
+		Cycle bot(activeConfig_.playerGlow, activeConfig_.playerCore,
+			cycleSkins_.forColor(activeConfig_.playerCore), CELL_SIZE);
+		setCycleTeam(bot, team);
+		if (!spawnRemoteCycle(bot)) {
+			teamBotRetrySeconds_ = 1.0f;
+			break;
+		}
+		enemies_.push_back(std::move(bot));
+		brains_.push_back(createEnemyBrain(EnemyPersonality::Aggressor));
+		pendingTeamBots_.pop_back();
 	}
 	for (const std::uint64_t id : members) {
 		if (id == 0 || id == localId) continue;
@@ -707,6 +821,14 @@ void LightcyclesGame::synchronizeRemoteCycles(const std::vector<std::uint64_t>& 
 			const auto& color = PLAYER_COLOR_OPTIONS[ready->second];
 			RemoteCycle remote;
 			remote.cycle = std::make_unique<Cycle>(color.glow, color.core, cycleSkins_.forColor(color.core), CELL_SIZE);
+			if (activeConfig_.mode == GameMode::TeamDeathmatch) {
+				const auto team = humanTeams_.find(id);
+				if (team == humanTeams_.end()) {
+					std::cerr << "[Game] Remote player has no assigned team" << std::endl;
+					continue;
+				}
+				setCycleTeam(*remote.cycle, team->second);
+			}
 			found = remoteCycles_.emplace(id, std::move(remote)).first;
 		}
 		RemoteCycle& remote = found->second;
@@ -752,7 +874,10 @@ void LightcyclesGame::render() {
 	std::set<CycleNameKey> visibleCycles;
 	const auto queueCycle = [&](Cycle& cycle, SnapshotCycleKind kind, std::uint64_t id) {
 		const CycleNameKey key{ kind, id };
-		const std::string name = cycleDisplayName(kind, id);
+		std::string name = cycleDisplayName(kind, id);
+		if (activeConfig_.mode == GameMode::TeamDeathmatch) {
+			name = (cycle.team() == Team::Red ? "[RED] " : "[BLUE] ") + name;
+		}
 		visibleCycles.insert(key);
 		const float sortY = cycle.center().y;
 		depthQueue_.add(sortY, [this, &cycle, &drawContext, key, name]() {
@@ -821,10 +946,17 @@ void LightcyclesGame::render() {
 	}
 	hudState.levelName = level_.name;
 	hudState.isRespawning = player_.isRespawning();
+	hudState.spawnProtected = player_.isSpawnProtected();
 	hudState.hasBoost = player_.effects().isActive(EffectType::Boost);
 	hudState.hasLongTrail = player_.effects().isActive(EffectType::LongTrail);
 	hudState.hasSlow = player_.effects().isActive(EffectType::Slow);
 	hudState.online = onlineMatch_.enabled;
+	hudState.teamMode = activeConfig_.mode == GameMode::TeamDeathmatch;
+	hudState.redTeam = player_.team() == Team::Red;
+	hudState.redScore = redScore_;
+	hudState.blueScore = blueScore_;
+	hudState.remainingSeconds = static_cast<int>(std::ceil(teamSecondsRemaining_));
+	hudState.suddenDeath = suddenDeath_;
 	hudState.waiting = onlineMatch_.enabled && !matchStarted_;
 	hudState.spectating = isSpectating_ && result_ == GameResult::Running;
 	if (hudState.spectating && spectatorTarget_) {
@@ -861,7 +993,7 @@ void LightcyclesGame::render() {
 	SDL_RenderPresent(renderer_);
 }
 
-ArenaView LightcyclesGame::buildArenaView() const {
+ArenaView LightcyclesGame::buildArenaView(const Cycle* perspective) const {
 	ArenaView arena{
 		static_cast<float>(level_.width * CELL_SIZE),
 		static_cast<float>(level_.height * CELL_SIZE),
@@ -873,14 +1005,18 @@ ArenaView LightcyclesGame::buildArenaView() const {
 		&objects_.wallIndex()
 	};
 
+	const auto canChase = [&](const Cycle& cycle) {
+		return !cycle.isSpawnProtected() && (perspective == nullptr || activeConfig_.mode != GameMode::TeamDeathmatch
+			|| (cycle.team() != Team::None && cycle.team() != perspective->team()));
+	};
 	if (player_.alive() && !player_.isRespawning()) {
-		arena.chaseTargets.push_back(player_.center());
+		if (canChase(player_)) arena.chaseTargets.push_back(player_.center());
 		auto segs = player_.trail().getSegments(&player_, false);
 		arena.segments.insert(arena.segments.end(), segs.begin(), segs.end());
 	}
 	for (const Cycle& enemy : enemies_) {
 		if (enemy.alive() && !enemy.isRespawning()) {
-			arena.chaseTargets.push_back(enemy.center());
+			if (canChase(enemy)) arena.chaseTargets.push_back(enemy.center());
 			auto segs = enemy.trail().getSegments(&enemy, false);
 			arena.segments.insert(arena.segments.end(), segs.begin(), segs.end());
 		}
@@ -888,7 +1024,7 @@ ArenaView LightcyclesGame::buildArenaView() const {
 	for (const auto& remote : remoteCycles_) {
 		const Cycle& cycle = *remote.second.cycle;
 		if (remote.second.connected && cycle.alive() && !cycle.isRespawning()) {
-			arena.chaseTargets.push_back(cycle.center());
+			if (canChase(cycle)) arena.chaseTargets.push_back(cycle.center());
 			auto segs = cycle.trail().getSegments(&cycle, false);
 			arena.segments.insert(arena.segments.end(), segs.begin(), segs.end());
 		}
@@ -953,14 +1089,8 @@ bool LightcyclesGame::checkCycleCollision(const Cycle& cycle, Vec2 before, Vec2 
 	return false;
 }
 void LightcyclesGame::updateCycles(float elapsedSeconds) {
-	updateCycleRespawn(player_, elapsedSeconds);
-	for (Cycle& enemy : enemies_) {
-		updateCycleRespawn(enemy, elapsedSeconds);
-	}
-	for (auto& remote : remoteCycles_) {
-		if (remote.second.connected) updateCycleRespawn(*remote.second.cycle, elapsedSeconds);
-	}
-
+	const float protectionElapsedSeconds = std::max(0.0f, elapsedSeconds);
+	elapsedSeconds = std::min(protectionElapsedSeconds, 0.25f);
 	float fastest = 2.0f;
 	if (player_.alive() && !player_.isRespawning()) {
 		player_.effects().update(elapsedSeconds);
@@ -1001,6 +1131,7 @@ void LightcyclesGame::updateCycles(float elapsedSeconds) {
 			handleCycleCrash(*cycle);
 		}
 	}
+	updateResult();
 
 	// Sub-steps of at most 4 pixels so no segment passes through another
 	const float maxDistance = Cycle::MAX_SPEED * fastest * elapsedSeconds;
@@ -1008,17 +1139,17 @@ void LightcyclesGame::updateCycles(float elapsedSeconds) {
 
 	for (int step = 0; step < steps && result_ == GameResult::Running; ++step) {
 		const float stepSeconds = elapsedSeconds / steps;
-		if (player_.alive() && !player_.isRespawning()) {
+		if (player_.alive() && !player_.isRespawning() && !player_.isSpawnProtected()) {
 			moveCycle(player_, nullptr, 0, stepSeconds);
 		}
 		for (std::size_t index = 0; index < enemies_.size(); ++index) {
-			if (enemies_[index].alive() && !enemies_[index].isRespawning()) {
+			if (enemies_[index].alive() && !enemies_[index].isRespawning() && !enemies_[index].isSpawnProtected()) {
 				moveCycle(enemies_[index], brains_[index].get(), index, stepSeconds);
 			}
 		}
 		for (auto& remote : remoteCycles_) {
 			Cycle& cycle = *remote.second.cycle;
-			if (remote.second.connected && cycle.alive() && !cycle.isRespawning()) {
+			if (remote.second.connected && cycle.alive() && !cycle.isRespawning() && !cycle.isSpawnProtected()) {
 				const auto input = remoteInputs_.input(remote.first);
 				if (input) moveCycle(cycle, nullptr, 0, stepSeconds, &*input);
 			}
@@ -1026,17 +1157,35 @@ void LightcyclesGame::updateCycles(float elapsedSeconds) {
 		crashCollidingHeads();
 		updateResult();
 	}
+	updateCycleRespawn(player_, elapsedSeconds, protectionElapsedSeconds);
+	for (Cycle& enemy : enemies_) updateCycleRespawn(enemy, elapsedSeconds, protectionElapsedSeconds);
+	for (auto& remote : remoteCycles_) {
+		if (remote.second.connected) updateCycleRespawn(*remote.second.cycle, elapsedSeconds, protectionElapsedSeconds);
+	}
 }
 
 void LightcyclesGame::moveCycle(Cycle& cycle, EnemyBrain* brain, std::size_t enemyIndex, float elapsedSeconds,
 	const DrivingInput* remoteInput) {
-	if (!cycle.alive() || cycle.isRespawning()) {
+	if (!cycle.alive() || cycle.isRespawning() || cycle.isSpawnProtected()) {
 		return;
 	}
 
 	if (brain != nullptr && enemyIndex < brains_.size()) {
-		const ArenaView arena = buildArenaView();
-		brain->drive(cycle, player_, arena, elapsedSeconds);
+		const ArenaView arena = buildArenaView(&cycle);
+		const Cycle* target = &player_;
+		if (activeConfig_.mode == GameMode::TeamDeathmatch) {
+			target = &cycle;
+			const auto consider = [&](const Cycle& other) {
+				if (other.team() == Team::None || other.team() == cycle.team() || !other.alive()
+					|| other.isRespawning() || other.isSpawnProtected()) return;
+				if (target == &cycle || geom::distanceSq(cycle.center(), other.center())
+					< geom::distanceSq(cycle.center(), target->center())) target = &other;
+			};
+			consider(player_);
+			for (const Cycle& other : enemies_) consider(other);
+			for (const auto& remote : remoteCycles_) if (remote.second.connected) consider(*remote.second.cycle);
+		}
+		brain->drive(cycle, *target, arena, elapsedSeconds);
 	}
 	else if (&cycle == &player_) {
 		const float steering = static_cast<float>(steeringRight_) - static_cast<float>(steeringLeft_);
@@ -1054,7 +1203,7 @@ void LightcyclesGame::moveCycle(Cycle& cycle, EnemyBrain* brain, std::size_t ene
 	Cycle* killer = nullptr;
 	if (checkCycleCollision(cycle, before, after, killer)) {
 		if (killer != nullptr && killer != &cycle) {
-			killer->addScore(1);
+			awardTrailKill(cycle, *killer);
 		}
 		handleCycleCrash(cycle);
 		return;
@@ -1068,11 +1217,16 @@ void LightcyclesGame::moveCycle(Cycle& cycle, EnemyBrain* brain, std::size_t ene
 }
 
 void LightcyclesGame::handleCycleCrash(Cycle& cycle) {
-	if (cycle.isRespawning() || cycle.isEliminated()) {
+	if (cycle.isRespawning() || cycle.isEliminated() || cycle.isSpawnProtected()) {
 		return;
 	}
 	cycle.crash();
-	cycle.loseLife();
+	if (activeConfig_.mode == GameMode::TeamDeathmatch) {
+		if (cycle.team() == Team::Red) ++blueScore_;
+		else if (cycle.team() == Team::Blue) ++redScore_;
+		else std::cerr << "[Game] Crashed cycle has no team" << std::endl;
+	}
+	else cycle.loseLife();
 	cycle.clearTrail();
 
 	if (cycle.lives() > 0) {
@@ -1080,7 +1234,11 @@ void LightcyclesGame::handleCycleCrash(Cycle& cycle) {
 	}
 }
 
-void LightcyclesGame::updateCycleRespawn(Cycle& cycle, float elapsedSeconds) {
+void LightcyclesGame::updateCycleRespawn(Cycle& cycle, float elapsedSeconds, float protectionElapsedSeconds) {
+	if (cycle.isSpawnProtected()) {
+		cycle.updateSpawnProtection(protectionElapsedSeconds);
+		return;
+	}
 	if (!cycle.isRespawning()) {
 		return;
 	}
@@ -1154,21 +1312,22 @@ void LightcyclesGame::respawnCycle(Cycle& cycle) {
 
 void LightcyclesGame::crashCollidingHeads() {
 	std::vector<Cycle*> alive;
-	if (player_.alive() && !player_.isRespawning()) {
+	if (player_.alive() && !player_.isRespawning() && !player_.isSpawnProtected()) {
 		alive.push_back(&player_);
 	}
 	for (Cycle& enemy : enemies_) {
-		if (enemy.alive() && !enemy.isRespawning()) {
+		if (enemy.alive() && !enemy.isRespawning() && !enemy.isSpawnProtected()) {
 			alive.push_back(&enemy);
 		}
 	}
 	for (auto& remote : remoteCycles_) {
 		Cycle& cycle = *remote.second.cycle;
-		if (remote.second.connected && cycle.alive() && !cycle.isRespawning()) alive.push_back(&cycle);
+		if (remote.second.connected && cycle.alive() && !cycle.isRespawning() && !cycle.isSpawnProtected()) alive.push_back(&cycle);
 	}
 
 	for (std::size_t first = 0; first < alive.size(); ++first) {
 		for (std::size_t second = first + 1; second < alive.size(); ++second) {
+			if (!alive[first]->alive() || !alive[second]->alive()) continue;
 			if (alive[first]->overlaps(*alive[second])) {
 				handleCycleCrash(*alive[first]);
 				handleCycleCrash(*alive[second]);
@@ -1179,6 +1338,18 @@ void LightcyclesGame::crashCollidingHeads() {
 
 void LightcyclesGame::updateResult() {
 	if (result_ != GameResult::Running) {
+		return;
+	}
+	if (activeConfig_.mode == GameMode::TeamDeathmatch) {
+		if (teamSecondsRemaining_ <= 0.0f) {
+			if (redScore_ == blueScore_) {
+				suddenDeath_ = true;
+			}
+			else {
+				const Team winner = redScore_ > blueScore_ ? Team::Red : Team::Blue;
+				result_ = player_.team() == winner ? GameResult::PlayerWon : GameResult::PlayerLost;
+			}
+		}
 		return;
 	}
 
@@ -1220,7 +1391,30 @@ void LightcyclesGame::updateResult() {
 	}
 }
 
+void LightcyclesGame::updateTeamClock(float elapsedSeconds) {
+	if (result_ != GameResult::Running) return;
+	teamSecondsRemaining_ = std::max(0.0f, teamSecondsRemaining_ - std::max(0.0f, elapsedSeconds));
+	updateResult();
+}
+
+void LightcyclesGame::awardTrailKill(Cycle& victim, Cycle& killer) {
+	if (activeConfig_.mode == GameMode::TeamDeathmatch) {
+		if (victim.team() == Team::None || killer.team() == Team::None || victim.team() == killer.team()) return;
+	}
+	killer.addScore(1);
+}
+
+void LightcyclesGame::setCycleTeam(Cycle& cycle, Team team) {
+	const auto& color = PLAYER_COLOR_OPTIONS[team == Team::Red ? 5 : 1];
+	cycle.setTeam(team);
+	cycle.setAppearance(color.glow, color.core, cycleSkins_.forColor(color.core));
+}
+
 void LightcyclesGame::reset() {
+	redScore_ = 0;
+	blueScore_ = 0;
+	teamSecondsRemaining_ = 180.0f;
+	suddenDeath_ = false;
 	const std::vector<ResolvedSpawn> spawns = resolveSpawns(level_);
 	std::vector<SDL_Point> startCells;
 	for (const ResolvedSpawn& spawn : spawns) {

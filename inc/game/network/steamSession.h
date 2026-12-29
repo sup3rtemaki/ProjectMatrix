@@ -40,6 +40,8 @@ struct SteamPeerInfo {
 	bool ready = false;
 	int colorIndex = -1;
 	bool isHost = false;
+	Team team = Team::Red;
+	GameMode mode = GameMode::FreeForAll;
 };
 
 struct LobbySettings {
@@ -47,6 +49,7 @@ struct LobbySettings {
 	int aiCount = 0;
 	int maxPlayers = 4;
 	bool started = false;
+	GameMode mode = GameMode::FreeForAll;
 };
 
 std::string serializeLobbySettings(const LobbySettings& settings);
@@ -112,7 +115,8 @@ public:
 	bool setLobbyJoinable(bool joinable);
 	void refreshLobbyList();
 	void setLocalReady(bool ready);
-	void setLocalLobbyPlayer(bool ready, int colorIndex);
+	void setLocalLobbyPlayer(bool ready, int colorIndex, Team team = Team::Red,
+		GameMode mode = GameMode::FreeForAll);
 	bool publishLobbySettings(const LobbySettings& settings);
 	std::optional<LobbySettings> lobbySettings() const;
 	void setRole(SteamSessionRole role) { role_ = role; }

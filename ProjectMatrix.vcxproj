@@ -195,6 +195,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="inc\game\cycle.h" />
+    <ClInclude Include="inc\game\team.h" />
     <ClInclude Include="inc\game\lightcyclesGame.h" />
     <ClInclude Include="inc\game\ai\arenaView.h" />
     <ClInclude Include="inc\game\ai\enemyBrain.h" />

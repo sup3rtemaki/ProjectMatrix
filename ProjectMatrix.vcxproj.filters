@@ -140,6 +140,9 @@
     <ClInclude Include="inc\game\menu\gameConfig.h">
       <Filter>Arquivos de Cabeçalho</Filter>
     </ClInclude>
+    <ClInclude Include="inc\game\team.h">
+      <Filter>Arquivos de Cabeçalho</Filter>
+    </ClInclude>
     <ClInclude Include="inc\game\menu\menu.h">
       <Filter>Arquivos de Cabeçalho</Filter>
     </ClInclude>
