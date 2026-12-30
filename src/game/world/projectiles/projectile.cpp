@@ -25,7 +25,8 @@ Projectile::Projectile(const ProjectileConfig& config, AnimationSet* animSet, Ve
 	changeAnimation(0, true);
 }
 
-void Projectile::tick(float elapsedSeconds, const std::vector<Cycle*>& cycles, const SolidQuery& isSolid) {
+void Projectile::tick(float elapsedSeconds, const std::vector<Cycle*>& cycles, const SolidQuery& isSolid,
+	const std::function<void(const Projectile&, const Cycle&)>& onHit) {
 	const float speed = std::sqrt(velocity_.x * velocity_.x + velocity_.y * velocity_.y);
 	const int steps = std::max(1, static_cast<int>(std::ceil(speed * elapsedSeconds / MAX_STEP_PIXELS)));
 	deltaTime = elapsedSeconds / steps;
@@ -43,6 +44,7 @@ void Projectile::tick(float elapsedSeconds, const std::vector<Cycle*>& cycles, c
 		for (Cycle* cycle : cycles) {
 			if (cycle != nullptr && cycle->alive() && !cycle->isRespawning() && !cycle->isSpawnProtected() && !cycle->isEliminated()
 				&& hits(*cycle)) {
+				if (onHit) onHit(*this, *cycle);
 				cycle->crash();
 				active = false;
 				return;

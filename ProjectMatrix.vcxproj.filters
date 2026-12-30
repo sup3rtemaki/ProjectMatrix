@@ -66,6 +66,9 @@
     <ClCompile Include="src\game\world\arenaObjects.cpp">
       <Filter>Arquivos de Origem</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\world\captureFlag.cpp">
+      <Filter>Arquivos de Origem</Filter>
+    </ClCompile>
     <ClCompile Include="src\game\network\steamSession.cpp">
       <Filter>Arquivos de Origem</Filter>
     </ClCompile>
@@ -75,6 +78,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="inc\game\cycle.h">
+      <Filter>Arquivos de Cabeçalho</Filter>
+    </ClInclude>
+    <ClInclude Include="inc\game\world\captureFlag.h">
       <Filter>Arquivos de Cabeçalho</Filter>
     </ClInclude>
     <ClInclude Include="inc\game\lightcyclesGame.h">

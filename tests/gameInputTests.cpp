@@ -21,7 +21,7 @@ struct LightcyclesGameInputTest {
 		game.setResolution(1920, 1080);
 		const auto names = game.getAvailableLevelNames();
 		assert((names == std::vector<std::string>{
-			"big_map", "neon_ring", "sector_cross", "cylinder_run", "fortress_loop", "neon_district" }));
+			"big_map", "neon_ring", "sector_cross", "cylinder_run", "fortress_loop", "neon_district", "capture_arena" }));
 
 		for (std::size_t mapIndex = 1; mapIndex < names.size(); ++mapIndex) {
 			GameConfig config;
@@ -139,10 +139,16 @@ struct LightcyclesGameInputTest {
 		assert(mapFile.good());
 		Json map;
 		mapFile >> map;
+		int firstGids[3]{};
 		for (Json& ref : map["tilesets"]) {
+			const fs::path name = fs::path(ref["source"].get<std::string>()).filename();
+			for (int building = 0; building < 3; ++building) {
+				if (name == "building_" + std::to_string(building + 1) + ".tsx") firstGids[building] = ref["firstgid"];
+			}
 			ref["source"] = (fs::path(game.resPath_) / "Tiled"
-				/ fs::path(ref["source"].get<std::string>()).filename()).string();
+				/ name).string();
 		}
+		assert(firstGids[0] > 0 && firstGids[1] > 0 && firstGids[2] > 0);
 		Json* buildings = nullptr;
 		for (Json& layer : map["layers"]) {
 			if (layer["name"] == "Walls") {
@@ -157,7 +163,6 @@ struct LightcyclesGameInputTest {
 
 		struct ExpectedBuilding { std::string image; SDL_Rect source; SDL_Rect destination; std::vector<SDL_Rect> boxes; };
 		std::vector<ExpectedBuilding> expected;
-		const int firstGids[] = { 129, 149, 161 };
 		const int frameCounts[] = { 10, 11, 10 };
 		for (int building = 0; building < 3; ++building) {
 			const std::string name = "building_" + std::to_string(building + 1);
@@ -768,6 +773,9 @@ struct LightcyclesGameInputTest {
 		config.aiCount = 5;
 		assert(host.startMatch(config));
 		assert(client.startMatch(config));
+		const auto wallCount = static_cast<std::size_t>(std::count_if(host.level_.placements.begin(),
+			host.level_.placements.end(), [](const ObjectPlacement& placement) { return placement.type == ObjectType::Wall; }));
+		assert(host.objects_.getWallBoxes().size() == wallCount);
 		assert(host.cycleDisplayName(SnapshotCycleKind::Human, 0) == "Player");
 		for (std::uint64_t id = 1; id <= 5; ++id) {
 			assert(host.cycleDisplayName(SnapshotCycleKind::Bot, id) == "CPU" + std::to_string(id));
@@ -789,7 +797,7 @@ struct LightcyclesGameInputTest {
 		assert(!assembler.accept((*parts)[0]));
 		const auto received = assembler.accept((*parts)[1]);
 		assert(received && client.applyOnlineFrame(*received, clientId, hostId, { hostId, clientId }));
-		assert(client.objects_.getWallBoxes().size() == 750);
+		assert(client.objects_.getWallBoxes().size() == wallCount);
 		assert(client.visualCycles_.size() == 6);
 		assert(client.objects_.snapshot(123).objects.size() == frame.world.objects.size());
 		ArenaView indexed = host.buildArenaView();
@@ -814,7 +822,7 @@ struct LightcyclesGameInputTest {
 		host.onlineMatch_.enabled = true;
 		host.onlineMatch_.host = true;
 		for (int i = 0; i < 10; ++i) host.updateCycles(1.0f / 60.0f);
-		assert(host.objects_.getWallBoxes().size() == 750);
+		assert(host.objects_.getWallBoxes().size() == wallCount);
 	}
 };
 

@@ -52,4 +52,7 @@ struct LevelDefinition {
 	std::vector<ObjectScatter> scatter;
 	std::vector<std::string> tileImages; // texture file names, relative to the textures folder
 	std::vector<TileSprite> tiles;       // in layer order, back to front
+	std::vector<SpawnPoint> captureSpawns;
+	std::vector<SDL_Rect> captureZones;  // world pixels
+	std::optional<SDL_Point> flagSpawn;   // world pixels
 };

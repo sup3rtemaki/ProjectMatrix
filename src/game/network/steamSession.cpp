@@ -80,9 +80,12 @@ std::optional<LobbySettings> deserializeLobbySettings(const std::string& data) {
 		|| settings.maxPlayers < 1 || settings.maxPlayers > 8 || (started != 0 && started != 1)) return std::nullopt;
 	if (version == 2) {
 		int mode = 0;
-		if (!(input >> mode) || mode != static_cast<int>(GameMode::TeamDeathmatch)
-			|| settings.maxPlayers > 6) return std::nullopt;
-		settings.mode = GameMode::TeamDeathmatch;
+		if (!(input >> mode)
+			|| (mode != static_cast<int>(GameMode::TeamDeathmatch) && mode != static_cast<int>(GameMode::CaptureTheFlag))
+			|| (mode == static_cast<int>(GameMode::TeamDeathmatch) && settings.maxPlayers > 6)
+			|| (mode == static_cast<int>(GameMode::CaptureTheFlag)
+				&& (settings.maxPlayers > 4 || settings.aiCount + settings.maxPlayers > 4))) return std::nullopt;
+		settings.mode = static_cast<GameMode>(mode);
 	}
 	input >> std::ws;
 	if (!input.eof()) return std::nullopt;
@@ -212,7 +215,8 @@ void SteamSessionService::refreshLobbyMembers() {
 				team = static_cast<int>(Team::Red);
 			}
 			else if (playerData >> mode) {
-				if (mode != static_cast<int>(GameMode::FreeForAll) && mode != static_cast<int>(GameMode::TeamDeathmatch)) {
+				if (mode != static_cast<int>(GameMode::FreeForAll) && mode != static_cast<int>(GameMode::TeamDeathmatch)
+					&& mode != static_cast<int>(GameMode::CaptureTheFlag)) {
 					ready = 0;
 					color = -1;
 					mode = static_cast<int>(GameMode::FreeForAll);
@@ -609,7 +613,7 @@ void SteamSessionService::setLocalLobbyPlayer(bool ready, int colorIndex, Team t
 	if (!lobbyInfo_.available || colorIndex < 0
 		|| static_cast<std::size_t>(colorIndex) >= NUM_PLAYER_COLOR_OPTIONS
 		|| (team != Team::Red && team != Team::Blue)
-		|| (mode != GameMode::FreeForAll && mode != GameMode::TeamDeathmatch)) {
+		|| (mode != GameMode::FreeForAll && mode != GameMode::TeamDeathmatch && mode != GameMode::CaptureTheFlag)) {
 		std::cerr << "[SteamSession] Cannot update lobby player" << std::endl;
 		return;
 	}

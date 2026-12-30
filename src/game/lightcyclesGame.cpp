@@ -13,6 +13,7 @@
 #include <iostream>
 #include <limits>
 #include <set>
+#include <sstream>
 
 namespace {
 constexpr SDL_Color PLAYER_GLOW = { 0, 90, 135, 255 };
@@ -35,6 +36,9 @@ LightcyclesGame::LightcyclesGame(SDL_Renderer* renderer, SteamSessionService* st
 	hudUi_.setResourcePath(resPath_);
 	setResolution(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT);
 	objects_.setRenderer(renderer_);
+	objects_.setCollisionReporter([this](const Cycle* cycle, const std::string& source, const std::string& target) {
+		logCollision(source, cycle != nullptr ? describeCycle(*cycle) : target);
+	});
 	cycleNameFontPath_ = resPath_ + "fonts/vermin_vibes_1989.ttf";
 	if (!std::ifstream(cycleNameFontPath_).good()) {
 		cycleNameFontPath_ = resPath_ + "fonts/Berylium.ttf";
@@ -103,6 +107,19 @@ std::string LightcyclesGame::cycleDisplayName(SnapshotCycleKind kind, std::uint6
 		}
 	}
 	return "Player";
+}
+
+std::string LightcyclesGame::describeCycle(const Cycle& cycle) const {
+	const CycleNameKey key = captureKey(cycle);
+	std::ostringstream out;
+	out << "Cycle(" << cycleDisplayName(key.first, key.second) << ", "
+		<< (key.first == SnapshotCycleKind::Bot ? "bot=" : "player=") << key.second
+		<< ", pos=(" << cycle.center().x << "," << cycle.center().y << "))";
+	return out.str();
+}
+
+void LightcyclesGame::logCollision(const std::string& first, const std::string& second) const {
+	std::cout << "[Collision] " << first << " <-> " << second << std::endl;
 }
 
 Cycle* LightcyclesGame::findSpectatorCycle(const CycleNameKey& key) {
@@ -218,7 +235,8 @@ std::vector<std::string> LightcyclesGame::getAvailableLevelNames() const {
 }
 
 bool LightcyclesGame::startMatch(const GameConfig& config) {
-	if (config.mode != GameMode::FreeForAll && config.mode != GameMode::TeamDeathmatch) {
+	if (config.mode != GameMode::FreeForAll && config.mode != GameMode::TeamDeathmatch
+		&& config.mode != GameMode::CaptureTheFlag) {
 		std::cerr << "[Game] Invalid game mode" << std::endl;
 		return false;
 	}
@@ -226,6 +244,14 @@ bool LightcyclesGame::startMatch(const GameConfig& config) {
 		&& ((config.team != Team::Red && config.team != Team::Blue)
 			|| (config.onlineMode && (config.totalPlayers < 1 || config.totalPlayers > 6)))) {
 		std::cerr << "[Game] Invalid team match configuration" << std::endl;
+		return false;
+	}
+	if (config.mode == GameMode::CaptureTheFlag
+		&& (config.onlineMode && (config.totalPlayers < 1 || config.totalPlayers > 4
+			|| config.aiCount < 0 || config.aiCount > 3
+			|| (steamSession_ != nullptr && steamSession_->isHost()
+				&& config.aiCount + config.totalPlayers > 4)))) {
+		std::cerr << "[Game] Invalid capture match configuration" << std::endl;
 		return false;
 	}
 	clearCycleNameTags();
@@ -269,9 +295,21 @@ bool LightcyclesGame::startMatch(const GameConfig& config) {
 		targetLevel = 0;
 	}
 
+	captureFlag_.reset();
 	if (!loadLevel(targetLevel)) {
 		std::cerr << "Failed to start match with level index " << targetLevel << std::endl;
 		return false;
+	}
+	if (config.mode == GameMode::CaptureTheFlag) {
+		if (level_.captureSpawns.size() != 4 || level_.captureZones.size() != 4 || !level_.flagSpawn) {
+			std::cerr << "[Game] Selected map has no capture markers" << std::endl;
+			return false;
+		}
+		captureFlag_ = std::make_unique<CaptureFlag>(renderer_, resPath_ + TEXTURES_FOLDER + "ico_m.png");
+		if (!captureFlag_->valid()) return false;
+		level_.player = level_.captureSpawns[0];
+		for (std::size_t i = 0; i < level_.enemies.size() && i < 3; ++i)
+			level_.enemies[i].spawn = level_.captureSpawns[i + 1];
 	}
 
 	// Apply configured player color
@@ -280,7 +318,8 @@ bool LightcyclesGame::startMatch(const GameConfig& config) {
 
 	// Respect the configured number of AI opponents exactly. A zero-bot match must stay bot-free.
 	const int desiredAiCount = config.mode == GameMode::TeamDeathmatch
-		? 6 - (config.onlineMode ? config.totalPlayers : 1) : std::max(0, config.aiCount);
+		? 6 - (config.onlineMode ? config.totalPlayers : 1)
+		: config.mode == GameMode::CaptureTheFlag && !config.onlineMode ? 3 : std::max(0, config.aiCount);
 	while (static_cast<int>(enemies_.size()) > desiredAiCount) {
 		enemies_.pop_back();
 		if (!brains_.empty()) {
@@ -448,7 +487,7 @@ void LightcyclesGame::handleEvent(SDL_Event& event) {
 		}
 		if (event.key.keysym.scancode == SDL_SCANCODE_RETURN
 			&& result_ != GameResult::Running) {
-			if (onlineMatch_.enabled || activeConfig_.mode == GameMode::TeamDeathmatch) {
+			if (onlineMatch_.enabled || activeConfig_.mode != GameMode::FreeForAll) {
 				returnToMenu();
 				return;
 			}
@@ -473,6 +512,7 @@ void LightcyclesGame::handleEvent(SDL_Event& event) {
 
 void LightcyclesGame::update(float elapsedSeconds) {
 	if (!onlineMatch_.enabled && result_ != GameResult::Running) return;
+	if (captureFlag_ && activeConfig_.mode == GameMode::CaptureTheFlag) captureFlag_->tick(elapsedSeconds);
 	if (onlineMatch_.enabled) {
 		updateOnlineInputs(elapsedSeconds);
 		if (inMenu_) return;
@@ -491,7 +531,8 @@ void LightcyclesGame::update(float elapsedSeconds) {
 				}
 			}
 			if (matchStarted_ && result_ == GameResult::Running) {
-				updateCycles(elapsedSeconds);
+				if (activeConfig_.mode == GameMode::CaptureTheFlag) updateCaptureClock(elapsedSeconds);
+				if (result_ == GameResult::Running) updateCycles(elapsedSeconds);
 				if (activeConfig_.mode == GameMode::TeamDeathmatch) updateTeamClock(elapsedSeconds);
 			}
 			sendOnlineFrame(elapsedSeconds);
@@ -501,7 +542,8 @@ void LightcyclesGame::update(float elapsedSeconds) {
 		}
 	}
 	else if (result_ == GameResult::Running) {
-		updateCycles(elapsedSeconds);
+		if (activeConfig_.mode == GameMode::CaptureTheFlag) updateCaptureClock(elapsedSeconds);
+		if (result_ == GameResult::Running) updateCycles(elapsedSeconds);
 		if (activeConfig_.mode == GameMode::TeamDeathmatch) updateTeamClock(elapsedSeconds);
 	}
 
@@ -609,6 +651,13 @@ void LightcyclesGame::sendOnlineFrame(float elapsedSeconds) {
 			static_cast<std::uint32_t>(std::ceil(teamSecondsRemaining_ * 1000.0f)),
 			static_cast<std::uint32_t>(redScore_), static_cast<std::uint32_t>(blueScore_), suddenDeath_, winner };
 	}
+	if (activeConfig_.mode == GameMode::CaptureTheFlag) {
+		frame.captureMatch = CaptureMatchSnapshot{
+			static_cast<std::uint32_t>(std::ceil(captureSecondsRemaining_ * 1000.0f)),
+			static_cast<std::uint32_t>(std::ceil(captureRotationRemaining_ * 1000.0f)),
+			static_cast<std::uint8_t>(captureZone_), captureSuddenDeath_, captureFlag_->active,
+			{ captureFlag_->x, captureFlag_->y }, captureCarrier_, captureWinner_ };
+	}
 	frame.cycles = captureCycleSnapshot(localId, sequence);
 	frame.world = objects_.snapshot(sequence);
 	const auto parts = serializeOnlineFrame(frame);
@@ -632,9 +681,23 @@ bool LightcyclesGame::applyOnlineFrame(const OnlineFrame& frame, std::uint64_t l
 	if (localId == 0 || hostId == 0 || localId == hostId || frame.levelIndex != levelIndex_
 		|| frame.cycles.sequence != frame.world.sequence || !validateCycleSnapshot(frame.cycles)
 		|| (frame.teamMatch.has_value() != (activeConfig_.mode == GameMode::TeamDeathmatch))
+		|| (frame.captureMatch.has_value() != (activeConfig_.mode == GameMode::CaptureTheFlag))
 		|| static_cast<unsigned int>(frame.phase) > static_cast<unsigned int>(OnlinePhase::Finished)
 		|| (matchStarted_ && frame.phase == OnlinePhase::Waiting)
 		|| (result_ != GameResult::Running && frame.phase != OnlinePhase::Finished)) return reject();
+	if (frame.captureMatch) {
+		const auto& capture = *frame.captureMatch;
+		if (!captureFlag_ || capture.remainingMilliseconds > 180000 || capture.rotationMilliseconds > 30000
+			|| capture.activeZone >= level_.captureZones.size()
+			|| !std::isfinite(capture.flagPosition.x) || !std::isfinite(capture.flagPosition.y)
+			|| capture.flagPosition.x < 0 || capture.flagPosition.x >= level_.width * CELL_SIZE
+			|| capture.flagPosition.y < 0 || capture.flagPosition.y >= level_.height * CELL_SIZE
+			|| (capture.suddenDeath && capture.remainingMilliseconds != 0)
+			|| (capture.carrier && !capture.flagVisible)
+			|| (frame.phase == OnlinePhase::Finished
+				? (!capture.winner || capture.remainingMilliseconds != 0) : capture.winner.has_value()))
+			return reject();
+	}
 	if (frame.teamMatch) {
 		const TeamMatchSnapshot& state = *frame.teamMatch;
 		if (state.remainingMilliseconds > 180000 || state.redScore > static_cast<std::uint32_t>(std::numeric_limits<int>::max())
@@ -690,8 +753,14 @@ bool LightcyclesGame::applyOnlineFrame(const OnlineFrame& frame, std::uint64_t l
 		if (state.kind == SnapshotCycleKind::Human && state.id == localId) local = std::move(cycle);
 		else others.emplace(key, std::move(cycle));
 	}
+	const auto hasCaptureCycle = [&](const std::optional<CycleNameKey>& key) {
+		return !key || (key->first == SnapshotCycleKind::Human && key->second == localId)
+			|| others.find(*key) != others.end();
+	};
 	if (!local || !hasHost || redPlayers > 3 || bluePlayers > 3
-		|| (!frame.teamMatch && frame.phase == OnlinePhase::Finished && aliveCount > 1)
+		|| (frame.captureMatch && (frame.cycles.cycles.size() > 4
+			|| !hasCaptureCycle(frame.captureMatch->carrier) || !hasCaptureCycle(frame.captureMatch->winner)))
+		|| (!frame.teamMatch && !frame.captureMatch && frame.phase == OnlinePhase::Finished && aliveCount > 1)
 		|| !objects_.applySnapshot(frame.world)) return reject();
 	player_ = std::move(*local);
 	visualCycles_ = std::move(others);
@@ -707,8 +776,22 @@ bool LightcyclesGame::applyOnlineFrame(const OnlineFrame& frame, std::uint64_t l
 		blueScore_ = static_cast<int>(frame.teamMatch->blueScore);
 		suddenDeath_ = frame.teamMatch->suddenDeath;
 	}
+	if (frame.captureMatch) {
+		captureSecondsRemaining_ = frame.captureMatch->remainingMilliseconds / 1000.0f;
+		captureRotationRemaining_ = frame.captureMatch->rotationMilliseconds / 1000.0f;
+		captureZone_ = frame.captureMatch->activeZone;
+		captureSuddenDeath_ = frame.captureMatch->suddenDeath;
+		captureFlag_->active = frame.captureMatch->flagVisible;
+		captureFlag_->x = frame.captureMatch->flagPosition.x;
+		captureFlag_->y = frame.captureMatch->flagPosition.y;
+		captureCarrier_ = frame.captureMatch->carrier;
+		captureWinner_ = frame.captureMatch->winner;
+	}
 	if (frame.phase == OnlinePhase::Finished) {
-		result_ = frame.teamMatch
+		result_ = frame.captureMatch
+			? (frame.captureMatch->winner == CycleNameKey{ SnapshotCycleKind::Human, localId }
+				? GameResult::PlayerWon : GameResult::PlayerLost)
+			: frame.teamMatch
 			? (frame.teamMatch->winner == player_.team() ? GameResult::PlayerWon : GameResult::PlayerLost)
 			: (aliveCount == 0 ? GameResult::Draw
 				: player_.isEliminated() ? GameResult::PlayerLost : GameResult::PlayerWon);
@@ -753,6 +836,28 @@ CycleSnapshot LightcyclesGame::captureCycleSnapshot(std::uint64_t hostId, std::u
 }
 
 bool LightcyclesGame::spawnRemoteCycle(Cycle& cycle) {
+	if (activeConfig_.mode == GameMode::CaptureTheFlag) {
+		for (auto& remote : remoteCycles_) {
+			if (remote.second.cycle.get() != &cycle) continue;
+			if (remote.second.captureSpawnSlot < 0) {
+				for (int slot = 1 + static_cast<int>(enemies_.size()); slot < 4; ++slot) {
+					const bool used = std::any_of(remoteCycles_.begin(), remoteCycles_.end(),
+						[slot](const auto& entry) { return entry.second.captureSpawnSlot == slot; });
+					if (!used) { remote.second.captureSpawnSlot = slot; break; }
+				}
+			}
+			const int slot = remote.second.captureSpawnSlot;
+			if (slot < 0 || slot >= static_cast<int>(level_.captureSpawns.size())) {
+				std::cerr << "[Game] No capture spawn available for remote player" << std::endl;
+				return false;
+			}
+			const auto& spawn = level_.captureSpawns[slot];
+			cycle.reset(*spawn.cell, *spawn.direction);
+			return true;
+		}
+		std::cerr << "[Game] Missing capture remote cycle" << std::endl;
+		return false;
+	}
 	for (int attempt = 0; attempt < 20; ++attempt) {
 		SDL_Point cell;
 		Direction direction;
@@ -792,6 +897,7 @@ void LightcyclesGame::synchronizeRemoteCycles(const std::vector<std::uint64_t>& 
 	}
 	for (auto& remote : remoteCycles_) {
 		if (std::find(members.begin(), members.end(), remote.first) == members.end()) {
+			dropCaptureFlag(*remote.second.cycle);
 			remote.second.connected = false;
 			remote.second.retired = true;
 			remote.second.cycle->crash();
@@ -866,6 +972,15 @@ void LightcyclesGame::render() {
 
 	// Layer 0: ground. Layer 1: walls, objects, trails and cycles sorted by Y. Layer 2: projectiles.
 	tileMap_.drawLayer(drawContext, RenderLayer::Ground);
+	if (activeConfig_.mode == GameMode::CaptureTheFlag && captureFlag_
+		&& captureZone_ >= 0 && captureZone_ < static_cast<int>(level_.captureZones.size())) {
+		const SDL_Rect& zone = level_.captureZones[captureZone_];
+		const SDL_Rect area{ zone.x - drawContext.camera.x, zone.y - drawContext.camera.y, zone.w, zone.h };
+		SDL_SetRenderDrawColor(renderer_, 255, 70, 235, 255);
+		SDL_RenderDrawRect(renderer_, &area);
+		const SDL_Rect inner{ area.x + 3, area.y + 3, area.w - 6, area.h - 6 };
+		SDL_RenderDrawRect(renderer_, &inner);
+	}
 
 	tileMap_.queueLayer(drawContext, RenderLayer::Objects, depthQueue_);
 	objects_.queueDraw(drawContext, depthQueue_);
@@ -905,6 +1020,20 @@ void LightcyclesGame::render() {
 		const std::uint64_t playerId = onlineMatch_.enabled && steamSession_ != nullptr
 			? steamSession_->localSteamId() : 0;
 		queueCycle(player_, SnapshotCycleKind::Human, playerId);
+	}
+	if (activeConfig_.mode == GameMode::CaptureTheFlag && captureFlag_ && captureFlag_->active) {
+		Vec2 flagPosition{ captureFlag_->x, captureFlag_->y };
+		float depth = flagPosition.y;
+		if (captureCarrier_) {
+			if (Cycle* carrier = captureCycle(*captureCarrier_)) {
+				flagPosition = carrier->center();
+				depth = flagPosition.y;
+				flagPosition.y -= 48.0f;
+			}
+		}
+		depthQueue_.add(depth + 80.0f, [this, &drawContext, flagPosition]() {
+			captureFlag_->drawAt(drawContext, flagPosition.x, flagPosition.y);
+		});
 	}
 	depthQueue_.flush();
 	for (auto tag = cycleNameTags_.begin(); tag != cycleNameTags_.end();) {
@@ -957,6 +1086,14 @@ void LightcyclesGame::render() {
 	hudState.blueScore = blueScore_;
 	hudState.remainingSeconds = static_cast<int>(std::ceil(teamSecondsRemaining_));
 	hudState.suddenDeath = suddenDeath_;
+	hudState.captureMode = activeConfig_.mode == GameMode::CaptureTheFlag;
+	hudState.captureZone = captureZone_;
+	hudState.captureRotationSeconds = static_cast<int>(std::ceil(captureRotationRemaining_));
+	if (hudState.captureMode) {
+		hudState.remainingSeconds = static_cast<int>(std::ceil(captureSecondsRemaining_));
+		hudState.suddenDeath = captureSuddenDeath_;
+		hudState.carryingFlag = captureCarrier_ && *captureCarrier_ == captureKey(player_);
+	}
 	hudState.waiting = onlineMatch_.enabled && !matchStarted_;
 	hudState.spectating = isSpectating_ && result_ == GameResult::Running;
 	if (hudState.spectating && spectatorTarget_) {
@@ -1046,6 +1183,7 @@ bool LightcyclesGame::checkCycleCollision(const Cycle& cycle, Vec2 before, Vec2 
 
 	// 1. Boundary walls
 	if (!geom::boxInsideRect(start, world) || !geom::boxInsideRect(end, world)) {
+		logCollision(describeCycle(cycle), "ArenaBoundary");
 		return true;
 	}
 
@@ -1054,6 +1192,9 @@ bool LightcyclesGame::checkCycleCollision(const Cycle& cycle, Vec2 before, Vec2 
 	for (const std::size_t index : objects_.wallIndex().query(sweptBounds(start, displacement))) {
 		const RectF& wall = wallBoxes[index];
 		if (geom::sweptBoxIntersectsBox(start, displacement, geom::orientedBox(wall, { 0.0f, 0.0f }, 0.0f))) {
+			std::ostringstream target;
+			target << "Wall bounds=(" << wall.x << "," << wall.y << "," << wall.w << "," << wall.h << ")";
+			logCollision(describeCycle(cycle), target.str());
 			return true;
 		}
 	}
@@ -1069,6 +1210,10 @@ bool LightcyclesGame::checkCycleCollision(const Cycle& cycle, Vec2 before, Vec2 
 				: geom::sweptBoxIntersectsSegment(start, displacement, seg.a, seg.b);
 			if (hit) {
 				outKiller = const_cast<Cycle*>(&owner);
+				std::ostringstream target;
+				target << "Trail of " << describeCycle(owner) << " segment=("
+					<< seg.a.x << "," << seg.a.y << ")-(" << seg.b.x << "," << seg.b.y << ")";
+				logCollision(describeCycle(cycle), target.str());
 				return true;
 			}
 		}
@@ -1155,6 +1300,7 @@ void LightcyclesGame::updateCycles(float elapsedSeconds) {
 			}
 		}
 		crashCollidingHeads();
+		if (activeConfig_.mode == GameMode::CaptureTheFlag) updateCaptureObjective();
 		updateResult();
 	}
 	updateCycleRespawn(player_, elapsedSeconds, protectionElapsedSeconds);
@@ -1173,10 +1319,11 @@ void LightcyclesGame::moveCycle(Cycle& cycle, EnemyBrain* brain, std::size_t ene
 	if (brain != nullptr && enemyIndex < brains_.size()) {
 		const ArenaView arena = buildArenaView(&cycle);
 		const Cycle* target = &player_;
-		if (activeConfig_.mode == GameMode::TeamDeathmatch) {
+		if (activeConfig_.mode == GameMode::TeamDeathmatch || activeConfig_.mode == GameMode::CaptureTheFlag) {
 			target = &cycle;
 			const auto consider = [&](const Cycle& other) {
-				if (other.team() == Team::None || other.team() == cycle.team() || !other.alive()
+				if (&other == &cycle || (activeConfig_.mode == GameMode::TeamDeathmatch
+					&& (other.team() == Team::None || other.team() == cycle.team())) || !other.alive()
 					|| other.isRespawning() || other.isSpawnProtected()) return;
 				if (target == &cycle || geom::distanceSq(cycle.center(), other.center())
 					< geom::distanceSq(cycle.center(), target->center())) target = &other;
@@ -1185,7 +1332,18 @@ void LightcyclesGame::moveCycle(Cycle& cycle, EnemyBrain* brain, std::size_t ene
 			for (const Cycle& other : enemies_) consider(other);
 			for (const auto& remote : remoteCycles_) if (remote.second.connected) consider(*remote.second.cycle);
 		}
-		brain->drive(cycle, *target, arena, elapsedSeconds);
+		Vec2 objective;
+		const Vec2* objectivePtr = nullptr;
+		if (activeConfig_.mode == GameMode::CaptureTheFlag && captureFlag_ && captureFlag_->active) {
+			if (captureCarrier_ && *captureCarrier_ == captureKey(cycle)) {
+				const SDL_Rect& zone = level_.captureZones[captureZone_];
+				objective = { zone.x + zone.w / 2.0f, zone.y + zone.h / 2.0f };
+			}
+			else objective = { captureFlag_->x, captureFlag_->y };
+			objectivePtr = &objective;
+		}
+		brain->drive(cycle, *target, arena, elapsedSeconds, objectivePtr,
+			activeConfig_.mode == GameMode::TeamDeathmatch || activeConfig_.mode == GameMode::CaptureTheFlag);
 	}
 	else if (&cycle == &player_) {
 		const float steering = static_cast<float>(steeringRight_) - static_cast<float>(steeringLeft_);
@@ -1220,13 +1378,14 @@ void LightcyclesGame::handleCycleCrash(Cycle& cycle) {
 	if (cycle.isRespawning() || cycle.isEliminated() || cycle.isSpawnProtected()) {
 		return;
 	}
+	dropCaptureFlag(cycle);
 	cycle.crash();
 	if (activeConfig_.mode == GameMode::TeamDeathmatch) {
 		if (cycle.team() == Team::Red) ++blueScore_;
 		else if (cycle.team() == Team::Blue) ++redScore_;
 		else std::cerr << "[Game] Crashed cycle has no team" << std::endl;
 	}
-	else cycle.loseLife();
+	else if (activeConfig_.mode != GameMode::CaptureTheFlag) cycle.loseLife();
 	cycle.clearTrail();
 
 	if (cycle.lives() > 0) {
@@ -1294,7 +1453,17 @@ bool LightcyclesGame::findSafeRespawn(SDL_Point& outCell, Direction& outDir, boo
 void LightcyclesGame::respawnCycle(Cycle& cycle) {
 	SDL_Point cell;
 	Direction dir;
-	findSafeRespawn(cell, dir);
+	if (activeConfig_.mode == GameMode::CaptureTheFlag) {
+		const int slot = captureSpawnSlot(cycle);
+		if (slot < 0 || slot >= static_cast<int>(level_.captureSpawns.size())) {
+			std::cerr << "[Game] Missing capture respawn slot" << std::endl;
+			cycle.startRespawn(1.0f);
+			return;
+		}
+		cell = *level_.captureSpawns[slot].cell;
+		dir = *level_.captureSpawns[slot].direction;
+	}
+	else findSafeRespawn(cell, dir);
 	cycle.respawn(cell, dir);
 	for (std::size_t i = 0; i < enemies_.size(); ++i) {
 		if (&cycle == &enemies_[i]) {
@@ -1329,6 +1498,7 @@ void LightcyclesGame::crashCollidingHeads() {
 		for (std::size_t second = first + 1; second < alive.size(); ++second) {
 			if (!alive[first]->alive() || !alive[second]->alive()) continue;
 			if (alive[first]->overlaps(*alive[second])) {
+				logCollision(describeCycle(*alive[first]), describeCycle(*alive[second]));
 				handleCycleCrash(*alive[first]);
 				handleCycleCrash(*alive[second]);
 			}
@@ -1350,6 +1520,32 @@ void LightcyclesGame::updateResult() {
 				result_ = player_.team() == winner ? GameResult::PlayerWon : GameResult::PlayerLost;
 			}
 		}
+		return;
+	}
+	if (activeConfig_.mode == GameMode::CaptureTheFlag) {
+		if (captureSecondsRemaining_ > 0.0f) return;
+		std::vector<std::pair<CycleNameKey, const Cycle*>> participants;
+		participants.push_back({ captureKey(player_), &player_ });
+		for (const Cycle& enemy : enemies_) participants.push_back({ captureKey(enemy), &enemy });
+		for (const auto& remote : remoteCycles_) {
+			if (remote.second.connected) participants.push_back({ captureKey(*remote.second.cycle), remote.second.cycle.get() });
+		}
+		int highest = -1;
+		int leaders = 0;
+		CycleNameKey winner{};
+		for (const auto& entry : participants) {
+			if (entry.second->score() > highest) {
+				highest = entry.second->score();
+				winner = entry.first;
+				leaders = 1;
+			}
+			else if (entry.second->score() == highest) ++leaders;
+		}
+		if (leaders == 1) {
+			captureWinner_ = winner;
+			result_ = winner == captureKey(player_) ? GameResult::PlayerWon : GameResult::PlayerLost;
+		}
+		else captureSuddenDeath_ = true;
 		return;
 	}
 
@@ -1398,6 +1594,7 @@ void LightcyclesGame::updateTeamClock(float elapsedSeconds) {
 }
 
 void LightcyclesGame::awardTrailKill(Cycle& victim, Cycle& killer) {
+	if (activeConfig_.mode == GameMode::CaptureTheFlag) return;
 	if (activeConfig_.mode == GameMode::TeamDeathmatch) {
 		if (victim.team() == Team::None || killer.team() == Team::None || victim.team() == killer.team()) return;
 	}
@@ -1410,11 +1607,120 @@ void LightcyclesGame::setCycleTeam(Cycle& cycle, Team team) {
 	cycle.setAppearance(color.glow, color.core, cycleSkins_.forColor(color.core));
 }
 
+LightcyclesGame::CycleNameKey LightcyclesGame::captureKey(const Cycle& cycle) const {
+	if (&cycle == &player_) {
+		const std::uint64_t id = onlineMatch_.enabled && steamSession_ != nullptr
+			? steamSession_->localSteamId() : 1;
+		return { SnapshotCycleKind::Human, id };
+	}
+	for (std::size_t i = 0; i < enemies_.size(); ++i)
+		if (&cycle == &enemies_[i]) return { SnapshotCycleKind::Bot, i + 1 };
+	for (const auto& remote : remoteCycles_)
+		if (remote.second.cycle.get() == &cycle) return { SnapshotCycleKind::Human, remote.first };
+	std::cerr << "[Game] Capture cycle is not a participant" << std::endl;
+	return { SnapshotCycleKind::Human, 0 };
+}
+
+Cycle* LightcyclesGame::captureCycle(const CycleNameKey& key) {
+	if (key == captureKey(player_)) return &player_;
+	if (onlineMatch_.enabled && !onlineMatch_.host) {
+		const auto found = visualCycles_.find(key);
+		return found == visualCycles_.end() ? nullptr : found->second.get();
+	}
+	return findSpectatorCycle(key);
+}
+
+int LightcyclesGame::captureSpawnSlot(const Cycle& cycle) const {
+	if (&cycle == &player_) return 0;
+	for (std::size_t i = 0; i < enemies_.size(); ++i)
+		if (&cycle == &enemies_[i]) return static_cast<int>(i + 1);
+	for (const auto& remote : remoteCycles_)
+		if (remote.second.cycle.get() == &cycle) return remote.second.captureSpawnSlot;
+	return -1;
+}
+
+void LightcyclesGame::dropCaptureFlag(const Cycle& cycle) {
+	if (activeConfig_.mode == GameMode::CaptureTheFlag && captureFlag_
+		&& captureCarrier_ && *captureCarrier_ == captureKey(cycle)) {
+		captureCarrier_.reset();
+	}
+}
+
+void LightcyclesGame::updateCaptureObjective() {
+	if (!captureFlag_ || !captureFlag_->active) return;
+	if (captureCarrier_) {
+		Cycle* carrier = captureCycle(*captureCarrier_);
+		if (carrier == nullptr || !carrier->alive() || carrier->isRespawning()) {
+			captureCarrier_.reset();
+			return;
+		}
+		captureFlag_->x = carrier->center().x;
+		captureFlag_->y = carrier->center().y;
+		const SDL_Rect& zone = level_.captureZones[captureZone_];
+		if (carrier->x >= zone.x && carrier->x < zone.x + zone.w
+			&& carrier->y >= zone.y && carrier->y < zone.y + zone.h) {
+			carrier->addScore();
+			if (captureSuddenDeath_) {
+				captureWinner_ = *captureCarrier_;
+				result_ = *captureWinner_ == captureKey(player_) ? GameResult::PlayerWon : GameResult::PlayerLost;
+			}
+			captureCarrier_.reset();
+			captureFlag_->active = false;
+			captureFlagRespawn_ = 3.0f;
+		}
+		return;
+	}
+	const auto tryPickup = [&](Cycle& cycle) {
+		if (!cycle.alive() || cycle.isRespawning() || cycle.isSpawnProtected() || captureCarrier_) return;
+		if (geom::distanceSq(cycle.center(), { captureFlag_->x, captureFlag_->y }) <= 36.0f * 36.0f) {
+			std::ostringstream target;
+			target << "CaptureFlag pos=(" << captureFlag_->x << "," << captureFlag_->y << ")";
+			logCollision(describeCycle(cycle), target.str());
+			captureCarrier_ = captureKey(cycle);
+		}
+	};
+	tryPickup(player_);
+	for (Cycle& enemy : enemies_) tryPickup(enemy);
+	for (auto& remote : remoteCycles_) if (remote.second.connected) tryPickup(*remote.second.cycle);
+}
+
+void LightcyclesGame::updateCaptureClock(float elapsedSeconds) {
+	if (result_ != GameResult::Running || !captureFlag_) return;
+	const float elapsed = std::max(0.0f, elapsedSeconds);
+	captureSecondsRemaining_ = std::max(0.0f, captureSecondsRemaining_ - elapsed);
+	captureRotationRemaining_ -= elapsed;
+	while (captureRotationRemaining_ <= 0.0f) {
+		captureRotationRemaining_ += 30.0f;
+		captureZone_ = (captureZone_ + 1) % 4;
+	}
+	if (!captureFlag_->active) {
+		captureFlagRespawn_ -= elapsed;
+		if (captureFlagRespawn_ <= 0.0f) {
+			captureFlag_->x = static_cast<float>(level_.flagSpawn->x);
+			captureFlag_->y = static_cast<float>(level_.flagSpawn->y);
+			captureFlag_->active = true;
+		}
+	}
+	updateResult();
+}
+
 void LightcyclesGame::reset() {
 	redScore_ = 0;
 	blueScore_ = 0;
 	teamSecondsRemaining_ = 180.0f;
 	suddenDeath_ = false;
+	captureCarrier_.reset();
+	captureWinner_.reset();
+	captureSecondsRemaining_ = 180.0f;
+	captureRotationRemaining_ = 30.0f;
+	captureFlagRespawn_ = 0.0f;
+	captureZone_ = 0;
+	captureSuddenDeath_ = false;
+	if (captureFlag_ && level_.flagSpawn) {
+		captureFlag_->x = static_cast<float>(level_.flagSpawn->x);
+		captureFlag_->y = static_cast<float>(level_.flagSpawn->y);
+		captureFlag_->active = true;
+	}
 	const std::vector<ResolvedSpawn> spawns = resolveSpawns(level_);
 	std::vector<SDL_Point> startCells;
 	for (const ResolvedSpawn& spawn : spawns) {

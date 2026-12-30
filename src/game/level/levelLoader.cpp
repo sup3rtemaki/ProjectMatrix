@@ -21,6 +21,7 @@ constexpr const char* WALLS_TILESET = "walls";
 constexpr const char* PROPS_LAYER = "OProps";
 constexpr const char* BUILDINGS_LAYER = "Buildings";
 constexpr const char* CLASS_ID_PROPERTY = "classId";
+constexpr const char* CUSTOM_TILE_COLLISION_PROPERTY = "customTileCollision";
 constexpr int TOWER_CLASS_ID = 1001;
 
 struct ColorPair {
@@ -85,7 +86,25 @@ int imageIndex(LevelDefinition& level, const std::string& imageName) {
 	return static_cast<int>(level.tileImages.size()) - 1;
 }
 
-// In the Walls layer every tile is a wall, except the first tile of the walls tileset, which is empty.
+void addCollisionRectangles(LevelDefinition& level, tson::Tile& tile, const SDL_Rect& destination,
+	int cellSize, const std::string& context) {
+	for (tson::Object& box : tile.getObjectgroup().getObjects()) {
+		const auto& pos = box.getPosition();
+		const auto& extent = box.getSize();
+		if (box.getObjectType() != tson::ObjectType::Rectangle || box.getRotation() != 0.0f
+			|| pos.x < 0 || pos.y < 0 || extent.x <= 0 || extent.y <= 0
+			|| pos.x + extent.x > destination.w || pos.y + extent.y > destination.h
+			|| pos.x % cellSize != 0 || pos.y % cellSize != 0
+			|| extent.x % cellSize != 0 || extent.y % cellSize != 0) {
+			throw std::runtime_error("invalid collision rectangle: " + context);
+		}
+		level.placements.push_back({ ObjectType::Wall,
+			{ (destination.x + pos.x) / cellSize, (destination.y + pos.y) / cellSize,
+				extent.x / cellSize, extent.y / cellSize } });
+	}
+}
+
+// Walls normally occupy a full tile; tilesets can opt into per-tile collision rectangles.
 void addTileLayer(LevelDefinition& level, tson::Layer& layer, tson::Map& map, int cellSize) {
 	const bool isWallLayer = layer.getName() == WALLS_LAYER;
 	const tson::Vector2i tileSize = map.getTileSize();
@@ -95,7 +114,7 @@ void addTileLayer(LevelDefinition& level, tson::Layer& layer, tson::Map& map, in
 		if (tile == nullptr || tile->getTileset() == nullptr) {
 			continue;
 		}
-		const tson::Tileset* tileset = tile->getTileset();
+		tson::Tileset* tileset = tile->getTileset();
 		if (isWallLayer && tileset->getName() == WALLS_TILESET
 			&& tile->getGid() == static_cast<uint32_t>(tileset->getFirstgid())) {
 			continue;
@@ -109,8 +128,20 @@ void addTileLayer(LevelDefinition& level, tson::Layer& layer, tson::Map& map, in
 			isWallLayer ? RenderLayer::Objects : RenderLayer::Ground });
 
 		if (isWallLayer) {
-			level.placements.push_back({ ObjectType::Wall,
-				{ destination.x / cellSize, destination.y / cellSize, destination.w / cellSize, destination.h / cellSize } });
+			tson::Property* customCollision = tileset->getProp(CUSTOM_TILE_COLLISION_PROPERTY);
+			if (customCollision != nullptr && std::any_cast<bool>(customCollision->getValue())) {
+				if (tile->getFlipFlags() != tson::TileFlipFlags::None
+					|| tileset->getTileSize().x != tileSize.x || tileset->getTileSize().y != tileSize.y
+					|| destination.x % cellSize != 0 || destination.y % cellSize != 0) {
+					throw std::runtime_error("custom collision tile must be unflipped and grid-aligned: "
+						+ tileset->getName());
+				}
+				addCollisionRectangles(level, *tile, destination, cellSize, tileset->getName());
+			}
+			else {
+				level.placements.push_back({ ObjectType::Wall,
+					{ destination.x / cellSize, destination.y / cellSize, destination.w / cellSize, destination.h / cellSize } });
+			}
 		}
 	}
 }
@@ -179,22 +210,58 @@ void addBuildings(LevelDefinition& level, tson::Layer& layer, tson::Map& map, in
 		}
 		auto& boxes = tile->getObjectgroup().getObjects();
 		if (boxes.empty()) throw std::runtime_error("building has no collision rectangles: " + std::to_string(object.getId()));
-		for (tson::Object& box : boxes) {
-			const auto& pos = box.getPosition();
-			const auto& extent = box.getSize();
-			if (box.getObjectType() != tson::ObjectType::Rectangle || box.getRotation() != 0.0f
-				|| pos.x < 0 || pos.y < 0 || extent.x <= 0 || extent.y <= 0
-				|| pos.x + extent.x > size.x || pos.y + extent.y > size.y
-				|| pos.x % cellSize != 0 || pos.y % cellSize != 0
-				|| extent.x % cellSize != 0 || extent.y % cellSize != 0) {
-				throw std::runtime_error("invalid building collision rectangle: " + std::to_string(object.getId()));
-			}
-			level.placements.push_back({ ObjectType::Wall,
-				{ (left + pos.x) / cellSize, (top + pos.y) / cellSize, extent.x / cellSize, extent.y / cellSize } });
-		}
+		addCollisionRectangles(level, *tile, { left, top, size.x, size.y }, cellSize,
+			"building object " + std::to_string(object.getId()));
 		level.tiles.push_back({ imageIndex(level, tileset->getImage().filename().string()),
 			source, { left, top, size.x, size.y }, RenderLayer::Objects });
 	}
+}
+
+void addCaptureMarkers(LevelDefinition& level, tson::Map& map, int cellSize) {
+	tson::Layer* spawns = map.getLayer("SpawnPoints");
+	tson::Layer* zones = map.getLayer("DeliveryZones");
+	tson::Layer* flag = map.getLayer("FlagSpawn");
+	if (spawns == nullptr && zones == nullptr && flag == nullptr) return;
+	if (spawns == nullptr || zones == nullptr || flag == nullptr
+		|| spawns->getObjects().size() != 4 || zones->getObjects().size() != 4
+		|| flag->getObjects().size() != 1) {
+		throw std::runtime_error("capture mode requires four spawns, four zones and one flag spawn");
+	}
+	const int worldWidth = level.width * cellSize;
+	const int worldHeight = level.height * cellSize;
+	for (tson::Object& object : spawns->getObjects()) {
+		const auto& pos = object.getPosition();
+		if (pos.x < 0 || pos.x >= worldWidth || pos.y < 0 || pos.y >= worldHeight
+			|| pos.x % cellSize != 0 || pos.y % cellSize != 0)
+			throw std::runtime_error("invalid capture spawn");
+		Direction direction;
+		if (object.getName() == "North") direction = Direction::North;
+		else if (object.getName() == "East") direction = Direction::East;
+		else if (object.getName() == "South") direction = Direction::South;
+		else if (object.getName() == "West") direction = Direction::West;
+		else throw std::runtime_error("capture spawn needs a direction name");
+		level.captureSpawns.push_back({ SDL_Point{pos.x / cellSize, pos.y / cellSize}, direction });
+	}
+	level.captureZones.resize(4);
+	bool seenZones[4]{};
+	for (tson::Object& object : zones->getObjects()) {
+		const auto& pos = object.getPosition();
+		const auto& size = object.getSize();
+		const std::string names[] = { "NW", "NE", "SE", "SW" };
+		const auto found = std::find(std::begin(names), std::end(names), object.getName());
+		if (found == std::end(names) || seenZones[found - std::begin(names)])
+			throw std::runtime_error("capture zones must be named NW, NE, SE and SW");
+		const auto zoneIndex = found - std::begin(names);
+		if (pos.x < 0 || pos.y < 0 || size.x <= 0 || size.y <= 0
+			|| pos.x + size.x > worldWidth || pos.y + size.y > worldHeight)
+			throw std::runtime_error("invalid capture delivery zone");
+		seenZones[zoneIndex] = true;
+		level.captureZones[zoneIndex] = { pos.x, pos.y, size.x, size.y };
+	}
+	const auto& pos = flag->getObjects().front().getPosition();
+	if (pos.x < 0 || pos.x >= worldWidth || pos.y < 0 || pos.y >= worldHeight)
+		throw std::runtime_error("invalid flag spawn");
+	level.flagSpawn = SDL_Point{pos.x, pos.y};
 }
 
 LevelDefinition parseLevel(const fs::path& mapPath, int cellSize) {
@@ -221,6 +288,7 @@ LevelDefinition parseLevel(const fs::path& mapPath, int cellSize) {
 	if (tson::Layer* buildings = map->getLayer(BUILDINGS_LAYER)) {
 		if (buildings->isVisible()) addBuildings(level, *buildings, *map, cellSize);
 	}
+	addCaptureMarkers(level, *map, cellSize);
 
 	const std::size_t paletteSize = sizeof(DEFAULT_PALETTE) / sizeof(DEFAULT_PALETTE[0]);
 	for (const EnemyPersonality personality : DEFAULT_ENEMIES) {

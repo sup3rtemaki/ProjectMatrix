@@ -4,6 +4,16 @@
 #include <algorithm>
 #include <fstream>
 
+namespace {
+const char* modeName(GameMode mode) {
+	switch (mode) {
+	case GameMode::TeamDeathmatch: return "Team Deathmatch";
+	case GameMode::CaptureTheFlag: return "Capture The Flag";
+	default: return "Free For All";
+	}
+}
+}
+
 MainMenu::MainMenu() {
 	menuState = MenuState::Active;
 	screen_ = MainMenuScreen::Root;
@@ -45,6 +55,10 @@ void MainMenu::enterLobby(bool host) {
 	config_.onlineMode = true;
 	config_.gameMode = "Steam Lobby";
 	if (host && config_.mode == GameMode::TeamDeathmatch) config_.totalPlayers = 6;
+	if (host && config_.mode == GameMode::CaptureTheFlag) {
+		config_.totalPlayers = std::min(config_.totalPlayers, 4);
+		config_.aiCount = std::min(config_.aiCount, 4 - config_.totalPlayers);
+	}
 	screen_ = MainMenuScreen::Lobby;
 	index = host ? 0 : 2;
 }
@@ -246,7 +260,7 @@ void MainMenu::drawLobby() {
 	renderString(lobbyHost_ ? "- HOST LOBBY -" : "- ONLINE LOBBY -", 480, 155, { 255, 210, 50, 255 }, 22, true);
 	const std::string map = availableLevelNames_.empty() ? "Default" : config_.levelName;
 	const std::vector<std::pair<std::string, std::string>> rows = {
-		{ "GAME MODE", config_.mode == GameMode::TeamDeathmatch ? "TEAM DEATHMATCH" : "FREE FOR ALL" },
+		{ "GAME MODE", modeName(config_.mode) },
 		{ "MAP / LEVEL", map },
 		{ "PLAYER COLOR", config_.mode == GameMode::TeamDeathmatch ? "TEAM COLOR" : PLAYER_COLOR_OPTIONS[config_.colorIndex].name },
 		{ "YOUR TEAM", config_.mode == GameMode::TeamDeathmatch ? (config_.team == Team::Red ? "RED" : "BLUE") : "-" },
@@ -257,7 +271,8 @@ void MainMenu::drawLobby() {
 	};
 	for (std::size_t i = 0; i < rows.size(); ++i) {
 		const bool enabled = (lobbyHost_ || i == 2 || i == 3 || i == 6 || i == 7)
-			&& (i != 2 || config_.mode == GameMode::FreeForAll)
+			&& (i != 1 || config_.mode != GameMode::CaptureTheFlag)
+			&& (i != 2 || config_.mode != GameMode::TeamDeathmatch)
 			&& (i != 3 || config_.mode == GameMode::TeamDeathmatch)
 			&& ((i != 4 && i != 5) || config_.mode != GameMode::TeamDeathmatch);
 		const SDL_Color color = !enabled ? SDL_Color{ 80, 95, 110, 255 }
@@ -276,6 +291,10 @@ void MainMenu::drawLobby() {
 	}
 	if (config_.mode == GameMode::TeamDeathmatch) {
 		renderString("3 MINUTES | SUDDEN DEATH ON TIE | TEAMS BALANCED AT START",
+			480, 493, { 140, 170, 210, 255 }, 14, true);
+	}
+	else if (config_.mode == GameMode::CaptureTheFlag) {
+		renderString("3 MINUTES | ZONE CHANGES EVERY 30s | MAX 4 PLAYERS",
 			480, 493, { 140, 170, 210, 255 }, 14, true);
 	}
 	if (!lobbyMessage_.empty()) renderString(lobbyMessage_, 480, 520, { 255, 140, 80, 255 }, 16, true);
@@ -321,12 +340,13 @@ void MainMenu::drawHostConfig() {
 		: availableLevelNames_[config_.levelIndex % availableLevelNames_.size()];
 
 	std::string colorDisplay = config_.mode == GameMode::TeamDeathmatch ? "Team color" : PLAYER_COLOR_OPTIONS[config_.colorIndex].name;
-	std::string modeDisplay = config_.mode == GameMode::TeamDeathmatch ? "Team Deathmatch" : "Free For All";
+	std::string modeDisplay = modeName(config_.mode);
 	std::string playersDisplay = config_.onlineMode ? std::to_string(config_.totalPlayers) + " Players" : std::to_string(config_.totalPlayers) + " (Online disabled)";
-	std::string aiDisplay = config_.mode == GameMode::TeamDeathmatch ? "Auto fill" : std::to_string(config_.aiCount) + " Opponents";
+	std::string aiDisplay = config_.mode == GameMode::TeamDeathmatch || (config_.mode == GameMode::CaptureTheFlag && !config_.onlineMode)
+		? "Auto fill" : std::to_string(config_.aiCount) + " Opponents";
 
 	const std::vector<ConfigRow> rows = {
-		{ "GAME MODE",       " " + modeDisplay + " ", config_.mode == GameMode::TeamDeathmatch
+		{ "GAME MODE",       " " + modeDisplay + " ", config_.mode != GameMode::FreeForAll
 			? "3 minutes; sudden death on tie" : "Select match rules" },
 		{ "MAP / LEVEL",      " " + mapDisplay + " ",       "Select arena level" },
 		{ "PLAYER COLOR",   " " + colorDisplay + " ",     "Lightcycle glow/core color" },
@@ -342,7 +362,9 @@ void MainMenu::drawHostConfig() {
 
 	for (std::size_t i = 0; i < rows.size(); ++i) {
 		const bool selected = (index == static_cast<int>(i));
-		const bool enabled = (i != 2 && i != 5) || config_.mode == GameMode::FreeForAll;
+		const bool enabled = (i != 1 || config_.mode != GameMode::CaptureTheFlag)
+			&& (i != 2 || config_.mode != GameMode::TeamDeathmatch)
+			&& (i != 5 || config_.mode == GameMode::FreeForAll);
 		const SDL_Color labelColor = !enabled ? SDL_Color{ 80, 95, 110, 255 }
 			: selected ? SDL_Color{ 20, 255, 170, 255 } : SDL_Color{ 180, 205, 230, 255 };
 		const SDL_Color valueColor = !enabled ? SDL_Color{ 80, 95, 110, 255 }
@@ -353,7 +375,7 @@ void MainMenu::drawHostConfig() {
 		renderString(rows[i].value, 460, startY + static_cast<int>(i) * rowSpacing, valueColor, 18, false);
 
 		// Color preview square for PLAYER COLOR row (index 2)
-		if (i == 2 && config_.mode == GameMode::FreeForAll) {
+		if (i == 2 && config_.mode != GameMode::TeamDeathmatch) {
 			const SDL_Rect glow = designRect(720, startY + static_cast<int>(i) * rowSpacing + 2, 20, 20);
 			const SDL_Rect core = designRect(723, startY + static_cast<int>(i) * rowSpacing + 5, 14, 14);
 			SDL_SetRenderDrawColor(renderer_, config_.playerGlow.r, config_.playerGlow.g, config_.playerGlow.b, 255);
@@ -365,6 +387,10 @@ void MainMenu::drawHostConfig() {
 
 	if (config_.mode == GameMode::TeamDeathmatch) {
 		renderString("3 MINUTES | SUDDEN DEATH ON TIE | TEAMS BALANCED AT START",
+			480, 520, { 140, 170, 210, 255 }, 14, true);
+	}
+	else if (config_.mode == GameMode::CaptureTheFlag) {
+		renderString("3 MINUTES | ZONE CHANGES EVERY 30s | 3 AI OPPONENTS",
 			480, 520, { 140, 170, 210, 255 }, 14, true);
 	}
 	renderString("UP / DOWN: Select Option   |   LEFT / RIGHT: Change Value   |   ENTER: Confirm", 480, 580, { 100, 120, 145, 255 }, 16, true);
@@ -410,24 +436,40 @@ void MainMenu::onIndexDown() {
 	if (index > maxIndex) index = 0;
 }
 
+void MainMenu::changeMatchMode(int delta) {
+	const GameMode next = static_cast<GameMode>((static_cast<int>(config_.mode) + delta + 3) % 3);
+	const std::size_t limit = next == GameMode::TeamDeathmatch ? 6 : next == GameMode::CaptureTheFlag ? 4 : 8;
+	if (screen_ == MainMenuScreen::Lobby && lobbyPeers_.size() > limit) {
+		lobbyMessage_ = "TOO MANY PLAYERS FOR THIS MODE";
+		return;
+	}
+	if (next == GameMode::CaptureTheFlag) {
+		const auto found = std::find(availableLevelNames_.begin(), availableLevelNames_.end(), "capture_arena");
+		if (found == availableLevelNames_.end()) {
+			lobbyMessage_ = "CAPTURE ARENA IS NOT AVAILABLE";
+			return;
+		}
+		config_.levelIndex = static_cast<std::size_t>(found - availableLevelNames_.begin());
+		config_.levelName = *found;
+		config_.totalPlayers = std::min(config_.totalPlayers, 4);
+		config_.aiCount = std::min(config_.aiCount, 4 - config_.totalPlayers);
+	}
+	else if (next == GameMode::TeamDeathmatch && screen_ == MainMenuScreen::Lobby) config_.totalPlayers = 6;
+	config_.mode = next;
+	lobbyMessage_.clear();
+}
+
 void MainMenu::onIndexLeft() {
 	if (screen_ == MainMenuScreen::Lobby) {
 		if (!lobbyHost_ && index != 2 && index != 3) return;
 		if (index == 0) {
-			if (config_.mode == GameMode::FreeForAll && lobbyPeers_.size() > 6) {
-				lobbyMessage_ = "TEAM DEATHMATCH SUPPORTS UP TO 6 PLAYERS";
-			}
-			else {
-				config_.mode = config_.mode == GameMode::FreeForAll ? GameMode::TeamDeathmatch : GameMode::FreeForAll;
-				if (config_.mode == GameMode::TeamDeathmatch) config_.totalPlayers = 6;
-				lobbyMessage_.clear();
-			}
+			changeMatchMode(-1);
 		}
-		else if (index == 1 && !availableLevelNames_.empty()) {
+		else if (index == 1 && config_.mode != GameMode::CaptureTheFlag && !availableLevelNames_.empty()) {
 			config_.levelIndex = (config_.levelIndex + availableLevelNames_.size() - 1) % availableLevelNames_.size();
 			config_.levelName = availableLevelNames_[config_.levelIndex];
 		}
-		else if (index == 2 && config_.mode == GameMode::FreeForAll) {
+		else if (index == 2 && config_.mode != GameMode::TeamDeathmatch) {
 			config_.colorIndex = (config_.colorIndex + static_cast<int>(NUM_PLAYER_COLOR_OPTIONS) - 1) % static_cast<int>(NUM_PLAYER_COLOR_OPTIONS);
 			config_.playerGlow = PLAYER_COLOR_OPTIONS[config_.colorIndex].glow;
 			config_.playerCore = PLAYER_COLOR_OPTIONS[config_.colorIndex].core;
@@ -435,9 +477,9 @@ void MainMenu::onIndexLeft() {
 		else if (index == 3 && config_.mode == GameMode::TeamDeathmatch) {
 			config_.team = config_.team == Team::Red ? Team::Blue : Team::Red;
 		}
-		else if (index == 4 && config_.mode == GameMode::FreeForAll
+		else if (index == 4 && config_.mode != GameMode::TeamDeathmatch
 			&& config_.totalPlayers > std::max(1, static_cast<int>(lobbyPeers_.size()))) --config_.totalPlayers;
-		else if (index == 5 && config_.mode == GameMode::FreeForAll && config_.aiCount > 0) --config_.aiCount;
+		else if (index == 5 && config_.mode != GameMode::TeamDeathmatch && config_.aiCount > 0) --config_.aiCount;
 		return;
 	}
 	if (screen_ == MainMenuScreen::Options) {
@@ -449,9 +491,10 @@ void MainMenu::onIndexLeft() {
 
 	switch (index) {
 	case 0: // Game mode
-		config_.mode = config_.mode == GameMode::FreeForAll ? GameMode::TeamDeathmatch : GameMode::FreeForAll;
+		changeMatchMode(-1);
 		break;
 	case 1: // Map
+		if (config_.mode == GameMode::CaptureTheFlag) break;
 		if (!availableLevelNames_.empty()) {
 			if (config_.levelIndex == 0) {
 				config_.levelIndex = availableLevelNames_.size() - 1;
@@ -463,7 +506,7 @@ void MainMenu::onIndexLeft() {
 		}
 		break;
 	case 2: // Player color
-		if (config_.mode != GameMode::FreeForAll) break;
+		if (config_.mode == GameMode::TeamDeathmatch) break;
 		if (config_.colorIndex == 0) {
 			config_.colorIndex = static_cast<int>(NUM_PLAYER_COLOR_OPTIONS - 1);
 		}
@@ -495,20 +538,13 @@ void MainMenu::onIndexRight() {
 	if (screen_ == MainMenuScreen::Lobby) {
 		if (!lobbyHost_ && index != 2 && index != 3) return;
 		if (index == 0) {
-			if (config_.mode == GameMode::FreeForAll && lobbyPeers_.size() > 6) {
-				lobbyMessage_ = "TEAM DEATHMATCH SUPPORTS UP TO 6 PLAYERS";
-			}
-			else {
-				config_.mode = config_.mode == GameMode::FreeForAll ? GameMode::TeamDeathmatch : GameMode::FreeForAll;
-				if (config_.mode == GameMode::TeamDeathmatch) config_.totalPlayers = 6;
-				lobbyMessage_.clear();
-			}
+			changeMatchMode(1);
 		}
-		else if (index == 1 && !availableLevelNames_.empty()) {
+		else if (index == 1 && config_.mode != GameMode::CaptureTheFlag && !availableLevelNames_.empty()) {
 			config_.levelIndex = (config_.levelIndex + 1) % availableLevelNames_.size();
 			config_.levelName = availableLevelNames_[config_.levelIndex];
 		}
-		else if (index == 2 && config_.mode == GameMode::FreeForAll) {
+		else if (index == 2 && config_.mode != GameMode::TeamDeathmatch) {
 			config_.colorIndex = (config_.colorIndex + 1) % static_cast<int>(NUM_PLAYER_COLOR_OPTIONS);
 			config_.playerGlow = PLAYER_COLOR_OPTIONS[config_.colorIndex].glow;
 			config_.playerCore = PLAYER_COLOR_OPTIONS[config_.colorIndex].core;
@@ -516,8 +552,13 @@ void MainMenu::onIndexRight() {
 		else if (index == 3 && config_.mode == GameMode::TeamDeathmatch) {
 			config_.team = config_.team == Team::Red ? Team::Blue : Team::Red;
 		}
-		else if (index == 4 && config_.mode == GameMode::FreeForAll && config_.totalPlayers < 8) ++config_.totalPlayers;
-		else if (index == 5 && config_.mode == GameMode::FreeForAll && config_.aiCount < 5) ++config_.aiCount;
+		else if (index == 4 && config_.mode != GameMode::TeamDeathmatch
+			&& config_.totalPlayers < (config_.mode == GameMode::CaptureTheFlag ? 4 : 8)) {
+			++config_.totalPlayers;
+			if (config_.mode == GameMode::CaptureTheFlag) config_.aiCount = std::min(config_.aiCount, 4 - config_.totalPlayers);
+		}
+		else if (index == 5 && config_.mode != GameMode::TeamDeathmatch
+			&& config_.aiCount < (config_.mode == GameMode::CaptureTheFlag ? 4 - config_.totalPlayers : 5)) ++config_.aiCount;
 		return;
 	}
 	if (screen_ == MainMenuScreen::Options) {
@@ -529,16 +570,17 @@ void MainMenu::onIndexRight() {
 
 	switch (index) {
 	case 0: // Game mode
-		config_.mode = config_.mode == GameMode::FreeForAll ? GameMode::TeamDeathmatch : GameMode::FreeForAll;
+		changeMatchMode(1);
 		break;
 	case 1: // Map
+		if (config_.mode == GameMode::CaptureTheFlag) break;
 		if (!availableLevelNames_.empty()) {
 			config_.levelIndex = (config_.levelIndex + 1) % availableLevelNames_.size();
 			config_.levelName = availableLevelNames_[config_.levelIndex];
 		}
 		break;
 	case 2: // Player color
-		if (config_.mode != GameMode::FreeForAll) break;
+		if (config_.mode == GameMode::TeamDeathmatch) break;
 		config_.colorIndex = (config_.colorIndex + 1) % NUM_PLAYER_COLOR_OPTIONS;
 		config_.playerGlow = PLAYER_COLOR_OPTIONS[config_.colorIndex].glow;
 		config_.playerCore = PLAYER_COLOR_OPTIONS[config_.colorIndex].core;

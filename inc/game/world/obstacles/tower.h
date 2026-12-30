@@ -33,6 +33,9 @@ public:
 	void updateAnimation();
 	void updateCollisionBox() override;
 	SnapshotTower snapshot(const SDL_Rect& placement) const;
+	void setProjectileHitReporter(std::function<void(const Projectile&, const Cycle&)> reporter) {
+		projectileHitReporter_ = std::move(reporter);
+	}
 
 private:
 	friend class ArenaObjects;
@@ -53,5 +56,6 @@ private:
 	float chargeSeconds_ = 0.0f;
 	std::unique_ptr<ProjectileFactory> projectileFactory_;
 	std::vector<std::unique_ptr<Projectile>> projectiles_;
+	std::function<void(const Projectile&, const Cycle&)> projectileHitReporter_;
 	Cycle* target = nullptr;
 };

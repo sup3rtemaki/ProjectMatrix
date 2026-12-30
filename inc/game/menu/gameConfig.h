@@ -9,7 +9,8 @@
 
 enum class GameMode : std::uint8_t {
 	FreeForAll,
-	TeamDeathmatch
+	TeamDeathmatch,
+	CaptureTheFlag
 };
 
 inline std::optional<std::vector<Team>> assignTeamSlots(const std::vector<Team>& preferences) {

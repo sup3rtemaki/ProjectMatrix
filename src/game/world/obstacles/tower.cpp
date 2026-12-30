@@ -275,7 +275,7 @@ void Tower::fireAt(const Cycle& target) {
 
 void Tower::updateProjectiles(const std::vector<Cycle*>& cycles) {
 	for (const std::unique_ptr<Projectile>& projectile : projectiles_) {
-		projectile->tick(deltaTime, cycles, solidQuery_);
+		projectile->tick(deltaTime, cycles, solidQuery_, projectileHitReporter_);
 	}
 	projectiles_.erase(std::remove_if(projectiles_.begin(), projectiles_.end(),
 		[](const std::unique_ptr<Projectile>& projectile) { return projectile->expired(); }), projectiles_.end());

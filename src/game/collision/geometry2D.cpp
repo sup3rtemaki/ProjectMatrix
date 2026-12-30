@@ -7,24 +7,28 @@ static inline float cross2D(Vec2 u, Vec2 v) {
 }
 
 bool intersectSegments(Vec2 a1, Vec2 a2, Vec2 b1, Vec2 b2, Vec2* outHit, float* outT) {
-	const Vec2 r = a2 - a1;
-	const Vec2 s = b2 - b1;
-	const float denom = cross2D(r, s);
+	// Nearly parallel segments lose enough precision in float to produce false intersections.
+	const double rx = static_cast<double>(a2.x) - a1.x;
+	const double ry = static_cast<double>(a2.y) - a1.y;
+	const double sx = static_cast<double>(b2.x) - b1.x;
+	const double sy = static_cast<double>(b2.y) - b1.y;
+	const double denom = rx * sy - ry * sx;
 
-	if (std::abs(denom) < 1e-6f) {
+	if (std::abs(denom) < 1e-6) {
 		return false; // Collinear or parallel
 	}
 
-	const Vec2 diff = b1 - a1;
-	const float t = cross2D(diff, s) / denom;
-	const float u = cross2D(diff, r) / denom;
+	const double dx = static_cast<double>(b1.x) - a1.x;
+	const double dy = static_cast<double>(b1.y) - a1.y;
+	const double t = (dx * sy - dy * sx) / denom;
+	const double u = (dx * ry - dy * rx) / denom;
 
-	if (t >= 0.0f && t <= 1.0f && u >= 0.0f && u <= 1.0f) {
+	if (t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0) {
 		if (outHit != nullptr) {
-			*outHit = a1 + r * t;
+			*outHit = { static_cast<float>(a1.x + rx * t), static_cast<float>(a1.y + ry * t) };
 		}
 		if (outT != nullptr) {
-			*outT = t;
+			*outT = static_cast<float>(t);
 		}
 		return true;
 	}

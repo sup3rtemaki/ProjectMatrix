@@ -126,6 +126,11 @@ int main(int, char**) {
 					mainMenu.setLobbyMessage("TEAM DEATHMATCH SUPPORTS UP TO 6 PLAYERS");
 					return;
 				}
+				if (config.mode == GameMode::CaptureTheFlag && (peers.size() > 4
+					|| peers.size() + static_cast<std::size_t>(config.aiCount) > 4)) {
+					mainMenu.setLobbyMessage("CAPTURE THE FLAG SUPPORTS UP TO 4 PLAYERS");
+					return;
+				}
 				if (peers.empty() || std::any_of(peers.begin(), peers.end(),
 					[&](const SteamPeerInfo& peer) {
 						return !peer.isHost && (!peer.ready || peer.colorIndex < 0 || peer.mode != config.mode);

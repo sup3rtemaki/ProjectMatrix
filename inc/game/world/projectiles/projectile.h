@@ -4,6 +4,7 @@
 #include "entity.h"
 #include "world/solidQuery.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -23,7 +24,8 @@ public:
 	Projectile(const ProjectileConfig& config, AnimationSet* animSet, Vec2 origin, Vec2 direction);
 
 	// Moves in small steps so a fast shot cannot skip over a thin wall.
-	void tick(float elapsedSeconds, const std::vector<Cycle*>& cycles, const SolidQuery& isSolid);
+	void tick(float elapsedSeconds, const std::vector<Cycle*>& cycles, const SolidQuery& isSolid,
+		const std::function<void(const Projectile&, const Cycle&)>& onHit = {});
 	void update() override;
 	void updateCollisionBox() override;
 	void changeAnimation(int newState, bool resetFrameToBeginning, string animName = "") override;

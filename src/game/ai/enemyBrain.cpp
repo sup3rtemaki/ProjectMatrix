@@ -83,21 +83,29 @@ void EnemyBrain::resetDriving() {
 	hasDrivingTarget_ = false;
 }
 
-void EnemyBrain::drive(Cycle& self, const Cycle& player, const ArenaView& arena, float elapsedSeconds) {
+void EnemyBrain::drive(Cycle& self, const Cycle& player, const ArenaView& arena, float elapsedSeconds,
+	const Vec2* objective, bool usePersonality) {
 	if (elapsedSeconds <= 0.0f) return;
 	drivingDecisionTimer_ -= elapsedSeconds;
 	lastDecisionElapsed_ += elapsedSeconds;
 	if (!hasDrivingTarget_ || drivingDecisionTimer_ <= 0.0f) {
-		const float desired = directionAngle(decide(self, player, arena, lastDecisionElapsed_));
+		const Direction personality = objective == nullptr || usePersonality
+			? decide(self, player, arena, lastDecisionElapsed_, usePersonality) : self.direction();
+		const Vec2 toObjective = objective == nullptr ? Vec2{ 0.0f, 0.0f } : *objective - self.center();
+		const float desired = objective != nullptr && toObjective.lengthSq() > 0.01f
+			? std::atan2(toObjective.y, toObjective.x) * 180.0f / PI : directionAngle(personality);
+		const float personalityHeading = directionAngle(personality);
 		const float heading = self.headingDegrees();
-		const float candidates[] = { heading, heading - 90.0f, heading + 90.0f, desired };
+		const float candidates[] = { heading, heading - 90.0f, heading + 90.0f, desired, personalityHeading };
 		const auto ownTrail = self.trail().getSegments(&self, true, 28.0f);
 		float bestScore = -std::numeric_limits<float>::infinity();
 		for (float candidate : candidates) {
 			if (std::abs(angleDifference(candidate, heading)) > 135.0f) continue;
 			const float clearance = predictClearance(self, arena, ownTrail, candidate);
 			const float alignment = std::abs(angleDifference(desired, candidate));
-			const float score = clearance - alignment * 0.15f
+			const float personalityBonus = objective != nullptr && usePersonality && alignment <= 65.0f
+				? 30.0f * (1.0f - std::abs(angleDifference(personalityHeading, candidate)) / 180.0f) : 0.0f;
+			const float score = clearance - alignment * 0.15f + personalityBonus
 				- (hasDrivingTarget_ ? std::abs(angleDifference(targetHeading_, candidate)) * 0.03f : 0.0f);
 			if (score > bestScore) {
 				bestScore = score;
@@ -144,7 +152,8 @@ float EnemyBrain::preference(ObjectType type, float boost, float longTrail) {
 	}
 }
 
-Direction EnemyBrain::decide(const Cycle& self, const Cycle& player, const ArenaView& arena, float elapsedSeconds) {
+Direction EnemyBrain::decide(const Cycle& self, const Cycle& player, const ArenaView& arena, float elapsedSeconds,
+	bool usePersonality) {
 	if (pursuitTimer_ > 0.0f) {
 		pursuitTimer_ -= elapsedSeconds;
 	}
@@ -196,6 +205,7 @@ Direction EnemyBrain::decide(const Cycle& self, const Cycle& player, const Arena
 		return towards(self, arena, targetPos);
 	}
 
+	if (usePersonality) return act(self, player, arena);
 	lastPursuitTarget_ = bestBikeTarget;
 	return towards(self, arena, bestBikeTarget);
 }

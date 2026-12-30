@@ -7,12 +7,15 @@
 #include "world/worldObject.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 // Owns the power-ups, traps and obstacles of the arena and finds them by grid cell.
 class ArenaObjects {
 public:
+	using CollisionReporter = std::function<void(const Cycle*, const std::string&, const std::string&)>;
 	explicit ArenaObjects(int cellSize);
 
 	// Rebuilds the arena content from the level; scattered objects keep away from keepClear cells.
@@ -25,6 +28,7 @@ public:
 	void queueDraw(const RenderContext& context, DepthQueue& queue);
 	void drawProjectiles(const RenderContext& context);
 	void setRenderer(SDL_Renderer* renderer) { renderer_ = renderer; }
+	void setCollisionReporter(CollisionReporter reporter) { collisionReporter_ = std::move(reporter); }
 
 	// 1 on cells holding something dangerous, for the enemy AI.
 	const std::vector<std::uint8_t>& dangerGrid() const;
@@ -32,7 +36,7 @@ public:
 	const std::vector<PickupSighting>& pickups() const;
 
 	// True if the pixel box leaves the arena or overlaps an object that blocks projectiles.
-	bool blocksProjectiles(const SDL_Rect& box) const;
+	bool blocksProjectiles(const SDL_Rect& box, std::string* collisionTarget = nullptr) const;
 
 	const std::vector<RectF>& getWallBoxes() const { return walls_.boxes(); }
 	const WallIndex& wallIndex() const { return walls_; }
@@ -54,9 +58,9 @@ private:
 
 	std::size_t cellIndex(int x, int y) const;
 	bool tryPlace(ObjectType type, const std::vector<std::uint8_t>& occupied,
-		const std::vector<SDL_Point>& keepClear);
+		const std::vector<SDL_Point>& keepClear, int clearance);
 	bool isAreaFree(const SDL_Rect& area, const std::vector<std::uint8_t>& occupied,
-		const std::vector<SDL_Point>& keepClear) const;
+		const std::vector<SDL_Point>& keepClear, int clearance) const;
 	bool isInsideGrid(const SDL_Rect& area) const;
 	void add(ObjectType type, const SDL_Rect& area);
 	void remove(WorldObject* object);
@@ -66,6 +70,7 @@ private:
 	int cellSize_;
 	float respawnSeconds_ = 0;
 	SDL_Renderer* renderer_ = nullptr;
+	CollisionReporter collisionReporter_;
 	std::vector<Entry> entries_;
 	// Walls are rebuilt on reset and are neither consumed nor replaced by snapshots.
 	WallIndex walls_;

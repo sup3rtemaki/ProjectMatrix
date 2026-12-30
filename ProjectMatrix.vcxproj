@@ -187,6 +187,7 @@
     <ClCompile Include="src\game\menu\mainMenu.cpp" />
     <ClCompile Include="src\game\systems\mainMenuSystem.cpp" />
     <ClCompile Include="src\game\world\arenaObjects.cpp" />
+    <ClCompile Include="src\game\world\captureFlag.cpp" />
     <ClCompile Include="src\game\network\steamSession.cpp" />
     <ClCompile Include="src\game\network\onlineMatchState.cpp" />
     <ClCompile Include="src\game\world\obstacles\tower.cpp" />
@@ -227,6 +228,7 @@
     <ClInclude Include="inc\game\network\steamSession.h" />
     <ClInclude Include="inc\game\network\onlineMatchState.h" />
     <ClInclude Include="inc\game\world\arenaObjects.h" />
+    <ClInclude Include="inc\game\world\captureFlag.h" />
     <ClInclude Include="inc\game\world\worldObject.h" />
     <ClInclude Include="inc\game\world\obstacles\wall.h" />
     <ClInclude Include="inc\game\world\obstacles\tower.h" />

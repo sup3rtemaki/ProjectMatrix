@@ -36,6 +36,10 @@ struct HudState {
 	int blueScore = 0;
 	int remainingSeconds = 180;
 	bool suddenDeath = false;
+	bool captureMode = false;
+	bool carryingFlag = false;
+	int captureZone = 0;
+	int captureRotationSeconds = 30;
 };
 
 class HudUi : public Ui {
@@ -85,6 +89,7 @@ private:
 	CachedText labelLevel_;
 	CachedText labelStatusBanner_;
 	CachedText labelStatusSub_;
+	CachedText labelCarryingFlag_;
 	CachedText labelPowerupBoost_;
 	CachedText labelPowerupTrail_;
 	CachedText labelPowerupSlow_;

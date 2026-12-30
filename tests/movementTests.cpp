@@ -5,6 +5,10 @@
 #include <cmath>
 #include <iostream>
 
+#ifdef _WIN32
+#include <crtdbg.h>
+#endif
+
 namespace {
 bool close(float a, float b, float tolerance = 0.01f) {
 	return std::abs(a - b) < tolerance;
@@ -55,10 +59,41 @@ void testRotatedCollisions() {
 	assert(!geom::boxInsideRect(bike, { -5, -5, 10, 10 }));
 }
 
+void testSelfTrailPrecision() {
+	assert(!geom::intersectSegments({ 3145.490967f, 324.9720154f }, { 3147.487305f, 325.0941162f },
+		{ 2868.0f, 308.0f }, { 3119.539551f, 323.3847656f }));
+
+	Cycle cycle({ 0, 0, 0, 255 }, { 255, 255, 255, 255 }, nullptr, 8);
+	cycle.reset({ 358, 38 }, Direction::East);
+	cycle.steer(1.0f, 0.0f, 3.5f / Cycle::TURN_SPEED);
+	cycle.steer(0.0f, 0.0f, 0.01f);
+	for (int i = 0; i < 250; ++i) {
+		const Vec2 before = cycle.center();
+		cycle.advance(2.0f);
+		for (const LineSegment& segment : cycle.trail().getSegments(&cycle, true, 28.0f)) {
+			assert(!geom::intersectSegments(before, cycle.center(), segment.a, segment.b));
+		}
+	}
+
+	float alongMovement = -1.0f;
+	Vec2 hit;
+	assert(geom::intersectSegments({ 100.0f, 100.0f }, { 104.0f, 100.0f },
+		{ 102.0f, 90.0f }, { 102.0f, 110.0f }, &hit, &alongMovement));
+	assert(close(hit.x, 102.0f) && close(hit.y, 100.0f) && close(alongMovement, 0.5f));
+	assert(geom::intersectSegments({ 3000.0f, 300.0f }, { 3004.0f, 300.0f },
+		{ 2990.0f, 299.999f }, { 3010.0f, 300.001f }));
+}
+
 }
 
 int main() {
+#ifdef _WIN32
+	_set_error_mode(_OUT_TO_STDERR);
+	_CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+	_CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+#endif
 	testMovement();
 	testRotatedCollisions();
+	testSelfTrailPrecision();
 	std::cout << "Movement and rotated collision tests passed\n";
 }

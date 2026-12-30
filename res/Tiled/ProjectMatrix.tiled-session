@@ -3,7 +3,7 @@
         "height": 4300,
         "width": 2
     },
-    "activeFile": "neon_district.tmx",
+    "activeFile": "capture_arena.tmx",
     "expandedProjectPaths": [
         "."
     ],
@@ -30,6 +30,14 @@
         "building_3.tsx": {
             "scaleInDock": 1,
             "scaleInEditor": 1
+        },
+        "capture_arena.tmx": {
+            "scale": 0.33,
+            "selectedLayer": 1,
+            "viewCenter": {
+                "x": 1777.272727272727,
+                "y": 1839.3939393939395
+            }
         },
         "cubes_32x32.tsx": {
             "scaleInDock": 1,
@@ -59,11 +67,11 @@
             "expandedObjectLayers": [
                 6
             ],
-            "scale": 0.5,
+            "scale": 0.33,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 1207,
-                "y": 664
+                "x": 1342.4242424242425,
+                "y": 1471.2121212121212
             }
         },
         "neon_ring.tmx": {
@@ -118,7 +126,8 @@
         "neon_ring.tmx",
         "sector_cross.tmx",
         "neon_district.tmx",
-        "road_1.tsx"
+        "road_1.tsx",
+        "capture_arena.tmx"
     ],
     "project": "ProjectMatrix.tiled-project",
     "property.type": "int",
@@ -133,8 +142,8 @@
         "fortress_loop.tmx",
         "neon_ring.tmx",
         "sector_cross.tmx",
-        "road_1.tsx",
-        "neon_district.tmx"
+        "neon_district.tmx",
+        "road_1.tsx"
     ],
     "tileset.lastUsedFormat": "tsx",
     "tileset.tileSize": {

@@ -108,6 +108,7 @@ private:
 	void handleHostConfigSelect();
 	void handleSearchLobbySelect();
 	void changeDisplay(int delta, bool toggleFullscreen);
+	void changeMatchMode(int delta);
 	int maxIndexForScreen() const;
 	SDL_Rect designRect(int x, int y, int w, int h) const;
 

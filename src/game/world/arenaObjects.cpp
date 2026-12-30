@@ -9,9 +9,11 @@
 #include "world/traps/slowTrap.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <tuple>
 
 namespace {
@@ -20,6 +22,32 @@ constexpr int EDGE_MARGIN = 3;
 constexpr int KEEP_CLEAR_RADIUS = 12;
 constexpr int PLACEMENT_ATTEMPTS = 60;
 constexpr SDL_Point SCATTER_SIZE = { 2, 2 };
+
+const char* objectName(ObjectType type) {
+	switch (type) {
+	case ObjectType::Wall: return "Wall";
+	case ObjectType::BoostPickup: return "BoostPickup";
+	case ObjectType::LongTrailPickup: return "LongTrailPickup";
+	case ObjectType::MineTrap: return "MineTrap";
+	case ObjectType::SlowTrap: return "SlowTrap";
+	case ObjectType::Tower: return "Tower";
+	}
+	return "UnknownObject";
+}
+
+std::string describeObject(const char* name, const SDL_Rect& cells, int cellSize) {
+	std::ostringstream out;
+	out << name << " bounds=(" << cells.x * cellSize << "," << cells.y * cellSize << ","
+		<< cells.w * cellSize << "," << cells.h * cellSize << ")";
+	return out.str();
+}
+
+std::string describeProjectile(const WorldObject& tower, const SDL_Rect& box, int cellSize) {
+	std::ostringstream out;
+	out << "Projectile bounds=(" << box.x << "," << box.y << "," << box.w << "," << box.h
+		<< ") from " << describeObject("Tower", tower.cells(), cellSize);
+	return out.str();
+}
 
 std::unique_ptr<WorldObject> create(ObjectType type, const SDL_Rect& area, int cellSize, SDL_Renderer* renderer) {
 	switch (type) {
@@ -50,7 +78,7 @@ void ArenaObjects::reset(const LevelDefinition& level, const std::vector<SDL_Poi
 	danger_.assign(static_cast<std::size_t>(gridWidth_ * gridHeight_), 0);
 
 	for (const ObjectPlacement& placement : level.placements) {
-		if (isInsideGrid(placement.cells) && isAreaFree(placement.cells, occupied, {})) {
+		if (isInsideGrid(placement.cells) && isAreaFree(placement.cells, occupied, {}, KEEP_CLEAR_RADIUS)) {
 			add(placement.type, placement.cells);
 		}
 		else {
@@ -61,19 +89,31 @@ void ArenaObjects::reset(const LevelDefinition& level, const std::vector<SDL_Poi
 
 	for (const ObjectScatter& scatter : level.scatter) {
 		for (int count = 0; count < scatter.count; ++count) {
-			tryPlace(scatter.type, occupied, keepClear);
+			tryPlace(scatter.type, occupied, keepClear, KEEP_CLEAR_RADIUS);
 		}
 	}
 }
 
 void ArenaObjects::update(float elapsedSeconds, const std::vector<std::uint8_t>& occupied,
 	const std::vector<Cycle*>& cycles) {
+	std::vector<SDL_Point> keepClear;
+	int clearance = KEEP_CLEAR_RADIUS;
+	if (std::any_of(respawns_.begin(), respawns_.end(),
+		[elapsedSeconds](const PendingRespawn& pending) { return pending.remaining <= elapsedSeconds; })) {
+		for (Cycle* cycle : cycles) {
+			if (cycle == nullptr || !cycle->alive() || cycle->isRespawning() || cycle->isEliminated()) continue;
+			keepClear.push_back(cycle->position());
+			const float maxTravel = Cycle::MAX_SPEED * cycle->effects().speedMultiplier()
+				* std::clamp(elapsedSeconds, 0.0f, 0.25f);
+			clearance = std::max(clearance, KEEP_CLEAR_RADIUS + static_cast<int>(std::ceil(maxTravel / cellSize_)));
+		}
+	}
 	for (std::size_t index = 0; index < respawns_.size();) {
 		respawns_[index].remaining -= elapsedSeconds;
 		if (respawns_[index].remaining > 0) {
 			++index;
 		}
-		else if (tryPlace(respawns_[index].type, occupied, {})) {
+		else if (tryPlace(respawns_[index].type, occupied, keepClear, clearance)) {
 			respawns_.erase(respawns_.begin() + static_cast<std::ptrdiff_t>(index));
 		}
 		else {
@@ -98,13 +138,16 @@ void ArenaObjects::touch(Cycle& cycle, SDL_Point cell) {
 		return;
 	}
 
+	const auto entry = std::find_if(entries_.begin(), entries_.end(),
+		[object](const Entry& candidate) { return candidate.object.get() == object; });
+	if (collisionReporter_) {
+		collisionReporter_(&cycle, describeObject(objectName(entry->type), object->cells(), cellSize_), {});
+	}
 	object->onTouch(cycle);
 	if (!object->isConsumedOnTouch()) {
 		return;
 	}
 
-	const auto entry = std::find_if(entries_.begin(), entries_.end(),
-		[object](const Entry& candidate) { return candidate.object.get() == object; });
 	if (respawnSeconds_ > 0 && entry->type != ObjectType::Wall) {
 		respawns_.push_back({ entry->type, respawnSeconds_ });
 	}
@@ -132,8 +175,9 @@ const std::vector<PickupSighting>& ArenaObjects::pickups() const {
 	return pickups_;
 }
 
-bool ArenaObjects::blocksProjectiles(const SDL_Rect& box) const {
+bool ArenaObjects::blocksProjectiles(const SDL_Rect& box, std::string* collisionTarget) const {
 	if (box.x < 0 || box.y < 0) {
+		if (collisionTarget) *collisionTarget = "ArenaBoundary";
 		return true;
 	}
 	const int left = box.x / cellSize_;
@@ -141,12 +185,14 @@ bool ArenaObjects::blocksProjectiles(const SDL_Rect& box) const {
 	const int right = (box.x + box.w - 1) / cellSize_;
 	const int bottom = (box.y + box.h - 1) / cellSize_;
 	if (right >= gridWidth_ || bottom >= gridHeight_) {
+		if (collisionTarget) *collisionTarget = "ArenaBoundary";
 		return true;
 	}
 	for (int y = top; y <= bottom; ++y) {
 		for (int x = left; x <= right; ++x) {
 			const WorldObject* object = cells_[cellIndex(x, y)];
 			if (object != nullptr && object->blocksProjectiles()) {
+				if (collisionTarget) *collisionTarget = describeObject("Wall", object->cells(), cellSize_);
 				return true;
 			}
 		}
@@ -271,7 +317,7 @@ std::size_t ArenaObjects::cellIndex(int x, int y) const {
 }
 
 bool ArenaObjects::tryPlace(ObjectType type, const std::vector<std::uint8_t>& occupied,
-	const std::vector<SDL_Point>& keepClear) {
+	const std::vector<SDL_Point>& keepClear, int clearance) {
 	for (int attempt = 0; attempt < PLACEMENT_ATTEMPTS; ++attempt) {
 		const SDL_Point size = SCATTER_SIZE;
 		const int spanX = gridWidth_ - size.x - 2 * EDGE_MARGIN;
@@ -281,7 +327,7 @@ bool ArenaObjects::tryPlace(ObjectType type, const std::vector<std::uint8_t>& oc
 		}
 		const SDL_Rect area = { EDGE_MARGIN + getRandomNumber(spanX),
 			EDGE_MARGIN + getRandomNumber(spanY), size.x, size.y };
-		if (isAreaFree(area, occupied, keepClear)) {
+		if (isAreaFree(area, occupied, keepClear, clearance)) {
 			add(type, area);
 			return true;
 		}
@@ -295,10 +341,10 @@ bool ArenaObjects::isInsideGrid(const SDL_Rect& area) const {
 }
 
 bool ArenaObjects::isAreaFree(const SDL_Rect& area, const std::vector<std::uint8_t>& occupied,
-	const std::vector<SDL_Point>& keepClear) const {
+	const std::vector<SDL_Point>& keepClear, int clearance) const {
 	for (const SDL_Point point : keepClear) {
-		if (point.x >= area.x - KEEP_CLEAR_RADIUS && point.x < area.x + area.w + KEEP_CLEAR_RADIUS
-			&& point.y >= area.y - KEEP_CLEAR_RADIUS && point.y < area.y + area.h + KEEP_CLEAR_RADIUS) {
+		if (point.x >= area.x - clearance && point.x < area.x + area.w + clearance
+			&& point.y >= area.y - clearance && point.y < area.y + area.h + clearance) {
 			return false;
 		}
 	}
@@ -322,7 +368,21 @@ void ArenaObjects::add(ObjectType type, const SDL_Rect& area) {
 		walls_.add({ static_cast<float>(cells.x * cellSize_), static_cast<float>(cells.y * cellSize_),
 			static_cast<float>(cells.w * cellSize_), static_cast<float>(cells.h * cellSize_) });
 	}
-	object->setSolidQuery([this](const SDL_Rect& box) { return blocksProjectiles(box); });
+	object->setSolidQuery([this, object](const SDL_Rect& box) {
+		std::string target;
+		const bool blocked = blocksProjectiles(box, collisionReporter_ ? &target : nullptr);
+		if (blocked && collisionReporter_) {
+			collisionReporter_(nullptr, describeProjectile(*object, box, cellSize_), target);
+		}
+		return blocked;
+	});
+	if (type == ObjectType::Tower) {
+		static_cast<Tower*>(object)->setProjectileHitReporter([this, object](const Projectile& projectile, const Cycle& cycle) {
+			if (collisionReporter_) {
+				collisionReporter_(&cycle, describeProjectile(*object, projectile.collisionBox, cellSize_), {});
+			}
+		});
+	}
 	if (object->isPickup()) {
 		pickups_.push_back({ type, { area.x + area.w / 2, area.y + area.h / 2 } });
 	}

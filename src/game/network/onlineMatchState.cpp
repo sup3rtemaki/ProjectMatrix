@@ -130,6 +130,28 @@ bool sameTeamMatch(const std::optional<TeamMatchSnapshot>& a, const std::optiona
 		&& a->blueScore == b->blueScore && a->suddenDeath == b->suddenDeath && a->winner == b->winner);
 }
 
+bool validCaptureMatch(const CaptureMatchSnapshot& state, OnlinePhase phase) {
+	const auto validId = [](const auto& id) {
+		return !id || (id->second != 0 && static_cast<unsigned int>(id->first)
+			<= static_cast<unsigned int>(SnapshotCycleKind::Bot));
+	};
+	return state.remainingMilliseconds <= 180000 && state.rotationMilliseconds <= 30000
+		&& state.activeZone < 4 && validPoint(state.flagPosition)
+		&& (!state.suddenDeath || state.remainingMilliseconds == 0)
+		&& (!state.carrier || state.flagVisible) && validId(state.carrier) && validId(state.winner)
+		&& (phase == OnlinePhase::Finished ? state.winner.has_value() && state.remainingMilliseconds == 0
+			: !state.winner.has_value());
+}
+
+bool sameCaptureMatch(const std::optional<CaptureMatchSnapshot>& a, const std::optional<CaptureMatchSnapshot>& b) {
+	if (a.has_value() != b.has_value()) return false;
+	return !a || (a->remainingMilliseconds == b->remainingMilliseconds
+		&& a->rotationMilliseconds == b->rotationMilliseconds && a->activeZone == b->activeZone
+		&& a->suddenDeath == b->suddenDeath && a->flagVisible == b->flagVisible
+		&& a->flagPosition.x == b->flagPosition.x && a->flagPosition.y == b->flagPosition.y
+		&& a->carrier == b->carrier && a->winner == b->winner);
+}
+
 void writeCellRect(SnapshotWriter& writer, const SnapshotCellRect& cells) {
 	writer.integer(cells.x, 2);
 	writer.integer(cells.y, 2);
@@ -347,7 +369,9 @@ bool SnapshotSequence::accept(std::uint32_t sequence) {
 std::optional<std::array<std::string, 2>> serializeOnlineFrame(const OnlineFrame& frame) {
 	if (frame.cycles.sequence != frame.world.sequence
 		|| static_cast<unsigned int>(frame.phase) > static_cast<unsigned int>(OnlinePhase::Finished)
-		|| (frame.teamMatch && !validTeamMatch(*frame.teamMatch, frame.phase))) {
+		|| (frame.teamMatch && !validTeamMatch(*frame.teamMatch, frame.phase))
+		|| (frame.captureMatch && !validCaptureMatch(*frame.captureMatch, frame.phase))
+		|| (frame.teamMatch && frame.captureMatch)) {
 		std::cerr << "[OnlineMatch] Inconsistent frame metadata" << std::endl;
 		return std::nullopt;
 	}
@@ -356,7 +380,7 @@ std::optional<std::array<std::string, 2>> serializeOnlineFrame(const OnlineFrame
 	if (!cycles || !world) return std::nullopt;
 	std::array<std::string, 2> result;
 	for (std::size_t i = 0; i < result.size(); ++i) {
-		result[i].push_back(frame.teamMatch ? 2 : 1);
+		result[i].push_back(frame.captureMatch ? 3 : frame.teamMatch ? 2 : 1);
 		result[i].push_back(static_cast<char>(i));
 		result[i].push_back(static_cast<char>(frame.levelIndex & 0xffu));
 		result[i].push_back(static_cast<char>((frame.levelIndex >> 8) & 0xffu));
@@ -368,6 +392,22 @@ std::optional<std::array<std::string, 2>> serializeOnlineFrame(const OnlineFrame
 			metadata.integer(frame.teamMatch->blueScore, 4);
 			metadata.integer(frame.teamMatch->suddenDeath ? 1 : 0, 1);
 			metadata.integer(static_cast<std::uint8_t>(frame.teamMatch->winner), 1);
+			result[i] += metadata.take();
+		}
+		if (frame.captureMatch) {
+			const auto& capture = *frame.captureMatch;
+			SnapshotWriter metadata;
+			metadata.integer(capture.remainingMilliseconds, 4);
+			metadata.integer(capture.rotationMilliseconds, 4);
+			metadata.integer(capture.activeZone, 1);
+			metadata.integer((capture.suddenDeath ? 1 : 0) | (capture.flagVisible ? 2 : 0)
+				| (capture.carrier ? 4 : 0) | (capture.winner ? 8 : 0), 1);
+			metadata.real(capture.flagPosition.x);
+			metadata.real(capture.flagPosition.y);
+			for (const auto* identity : { &capture.carrier, &capture.winner }) {
+				metadata.integer(*identity ? static_cast<std::uint8_t>((*identity)->first) : 0, 1);
+				metadata.integer(*identity ? (*identity)->second : 0, 8);
+			}
 			result[i] += metadata.take();
 		}
 		result[i] += i == 0 ? *cycles : *world;
@@ -388,7 +428,8 @@ void OnlineFrameAssembler::reset() {
 
 std::optional<OnlineFrame> OnlineFrameAssembler::accept(const std::string& payload) {
 	if (payload.size() < 5 || payload.size() > CycleSnapshot::MAX_BYTES
-		|| (static_cast<unsigned char>(payload[0]) != 1 && static_cast<unsigned char>(payload[0]) != 2)
+		|| (static_cast<unsigned char>(payload[0]) != 1 && static_cast<unsigned char>(payload[0]) != 2
+			&& static_cast<unsigned char>(payload[0]) != 3)
 		|| static_cast<unsigned char>(payload[1]) > 1
 		|| static_cast<unsigned char>(payload[4]) > static_cast<unsigned char>(OnlinePhase::Finished)) {
 		std::cerr << "[OnlineMatch] Invalid frame part header" << std::endl;
@@ -424,6 +465,42 @@ std::optional<OnlineFrame> OnlineFrameAssembler::accept(const std::string& paylo
 		header.teamMatch = state;
 		offset = 19;
 	}
+	else if (static_cast<unsigned char>(payload[0]) == 3) {
+		const auto rejectCapture = []() -> std::optional<OnlineFrame> {
+			std::cerr << "[OnlineMatch] Invalid capture match metadata" << std::endl;
+			return std::nullopt;
+		};
+		if (payload.size() < 41) return rejectCapture();
+		const std::string bytes = payload.substr(5, 36);
+		SnapshotReader metadata(bytes);
+		CaptureMatchSnapshot state;
+		std::uint64_t value;
+		if (!metadata.integer(value, 4)) return rejectCapture();
+		state.remainingMilliseconds = static_cast<std::uint32_t>(value);
+		if (!metadata.integer(value, 4)) return rejectCapture();
+		state.rotationMilliseconds = static_cast<std::uint32_t>(value);
+		if (!metadata.integer(value, 1)) return rejectCapture();
+		state.activeZone = static_cast<std::uint8_t>(value);
+		if (!metadata.integer(value, 1) || value > 15) return rejectCapture();
+		const auto flags = value;
+		state.suddenDeath = (flags & 1) != 0;
+		state.flagVisible = (flags & 2) != 0;
+		if (!metadata.real(state.flagPosition.x) || !metadata.real(state.flagPosition.y)) return rejectCapture();
+		for (int i = 0; i < 2; ++i) {
+			std::uint64_t kind, id;
+			if (!metadata.integer(kind, 1) || !metadata.integer(id, 8)
+				|| kind > static_cast<std::uint8_t>(SnapshotCycleKind::Bot)) return rejectCapture();
+			if (flags & (i == 0 ? 4 : 8)) {
+				auto identity = std::make_pair(static_cast<SnapshotCycleKind>(kind), id);
+				if (i == 0) state.carrier = identity;
+				else state.winner = identity;
+			}
+			else if (kind != 0 || id != 0) return rejectCapture();
+		}
+		if (!validCaptureMatch(state, header.phase)) return rejectCapture();
+		header.captureMatch = state;
+		offset = 41;
+	}
 	if (payload[1] == 0) {
 		auto parsed = deserializeCycleSnapshot(payload.substr(offset));
 		if (!parsed) return std::nullopt;
@@ -444,13 +521,15 @@ std::optional<OnlineFrame> OnlineFrameAssembler::accept(const std::string& paylo
 		return std::nullopt;
 	}
 	if (cycleHeader_->levelIndex != worldHeader_->levelIndex || cycleHeader_->phase != worldHeader_->phase
-		|| !sameTeamMatch(cycleHeader_->teamMatch, worldHeader_->teamMatch)) {
+		|| !sameTeamMatch(cycleHeader_->teamMatch, worldHeader_->teamMatch)
+		|| !sameCaptureMatch(cycleHeader_->captureMatch, worldHeader_->captureMatch)) {
 		std::cerr << "[OnlineMatch] Frame parts disagree on metadata" << std::endl;
 		reset();
 		return std::nullopt;
 	}
 	OnlineFrame frame{ header.levelIndex, header.phase, std::move(*cycles_), std::move(*world_) };
 	frame.teamMatch = header.teamMatch;
+	frame.captureMatch = header.captureMatch;
 	reset();
 	return frame;
 }

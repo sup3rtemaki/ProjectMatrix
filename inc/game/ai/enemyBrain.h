@@ -12,8 +12,10 @@ public:
 	virtual ~EnemyBrain() = default;
 
 	// Goes for a power-up when the personality wants it enough, otherwise acts on its own style.
-	Direction decide(const Cycle& self, const Cycle& player, const ArenaView& arena, float elapsedSeconds);
-	void drive(Cycle& self, const Cycle& player, const ArenaView& arena, float elapsedSeconds);
+	Direction decide(const Cycle& self, const Cycle& player, const ArenaView& arena, float elapsedSeconds,
+		bool usePersonality = false);
+	void drive(Cycle& self, const Cycle& player, const ArenaView& arena, float elapsedSeconds,
+		const Vec2* objective = nullptr, bool usePersonality = false);
 	void resetDriving();
 
 	static Vec2 directionVector(Direction dir);

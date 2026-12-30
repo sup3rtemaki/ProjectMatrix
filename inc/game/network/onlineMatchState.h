@@ -179,12 +179,24 @@ struct TeamMatchSnapshot {
 	Team winner = Team::None;
 };
 
+struct CaptureMatchSnapshot {
+	std::uint32_t remainingMilliseconds = 0;
+	std::uint32_t rotationMilliseconds = 0;
+	std::uint8_t activeZone = 0;
+	bool suddenDeath = false;
+	bool flagVisible = true;
+	SnapshotPoint flagPosition;
+	std::optional<std::pair<SnapshotCycleKind, std::uint64_t>> carrier;
+	std::optional<std::pair<SnapshotCycleKind, std::uint64_t>> winner;
+};
+
 struct OnlineFrame {
 	std::uint16_t levelIndex = 0;
 	OnlinePhase phase = OnlinePhase::Waiting;
 	CycleSnapshot cycles;
 	WorldSnapshot world;
 	std::optional<TeamMatchSnapshot> teamMatch;
+	std::optional<CaptureMatchSnapshot> captureMatch;
 };
 
 // Two reliable ordered messages keep each payload under Steam's 64 KiB limit.
@@ -200,6 +212,7 @@ private:
 		std::uint16_t levelIndex = 0;
 		OnlinePhase phase = OnlinePhase::Waiting;
 		std::optional<TeamMatchSnapshot> teamMatch;
+		std::optional<CaptureMatchSnapshot> captureMatch;
 	};
 	std::optional<Header> cycleHeader_;
 	std::optional<Header> worldHeader_;

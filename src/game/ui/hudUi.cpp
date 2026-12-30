@@ -135,15 +135,27 @@ void HudUi::draw() {
 
 	// Lives
 	const int livesX = px(14) + std::max(labelScore_.width, px(150)) + px(16);
-	labelLives_.update(state_.teamMode ? (state_.redTeam ? "TEAM: RED" : "TEAM: BLUE") : "LIVES:",
+	const char* zones[] = { "NW", "NE", "SE", "SW" };
+	const std::string livesText = state_.captureMode
+		? "ZONE " + std::string(zones[std::clamp(state_.captureZone, 0, 3)]) + " " + std::to_string(state_.captureRotationSeconds) + "s"
+		: state_.teamMode ? (state_.redTeam ? "TEAM: RED" : "TEAM: BLUE") : "LIVES:";
+	labelLives_.update(livesText,
 		font, { 220, 235, 245, 255 }, px(18), renderer_);
 	labelLives_.draw(renderer_, livesX, textY);
 	const int pipsX = livesX + labelLives_.width + px(8);
-	if (!state_.teamMode) drawLifePips(pipsX, (bar - px(14)) / 2, state_.lives, state_.maxLives);
+	if (!state_.teamMode && !state_.captureMode) drawLifePips(pipsX, (bar - px(14)) / 2, state_.lives, state_.maxLives);
 
 	// Power-up indicators
-	int badgeX = pipsX + (state_.teamMode ? 0 : state_.maxLives * (px(10) + px(5))) + px(24);
+	int badgeX = pipsX + (state_.teamMode || state_.captureMode ? 0 : state_.maxLives * (px(10) + px(5))) + px(24);
 	const int badgeY = textY + px(1);
+	if (state_.captureMode && state_.carryingFlag) {
+		labelCarryingFlag_.update("[FLAG]", font, { 255, 235, 50, 255 }, px(16), renderer_);
+		labelCarryingFlag_.draw(renderer_, badgeX, badgeY);
+		badgeX += labelCarryingFlag_.width + px(10);
+	}
+	else {
+		labelCarryingFlag_.cleanup();
+	}
 	if (state_.hasBoost) {
 		labelPowerupBoost_.update("[BOOST]", font, { 40, 255, 90, 255 }, px(16), renderer_);
 		labelPowerupBoost_.draw(renderer_, badgeX, badgeY);
@@ -171,7 +183,7 @@ void HudUi::draw() {
 	// Level info & enemies, right-aligned
 	const int seconds = std::max(0, state_.remainingSeconds);
 	const std::string clock = std::to_string(seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") + std::to_string(seconds % 60);
-	const std::string enemiesText = state_.teamMode
+	const std::string enemiesText = state_.teamMode || state_.captureMode
 		? (state_.suddenDeath ? "SUDDEN DEATH" : "TIME: " + clock)
 		: "ENEMIES: " + std::to_string(state_.enemiesAlive) + "/" + std::to_string(state_.totalEnemies);
 	labelEnemies_.update(enemiesText, font, { 255, 90, 110, 255 }, px(18), renderer_);
@@ -179,7 +191,7 @@ void HudUi::draw() {
 	labelEnemies_.draw(renderer_, enemiesX, textY);
 
 	labelLevel_.update(state_.levelName, font, { 140, 175, 205, 255 }, px(16), renderer_);
-	if (labelLevel_.width > 0) {
+	if (!state_.captureMode && labelLevel_.width > 0) {
 		labelLevel_.draw(renderer_, enemiesX - px(30) - labelLevel_.width, badgeY);
 	}
 
@@ -230,12 +242,12 @@ void HudUi::draw() {
 		switch (state_.status) {
 		case HudGameStatus::PlayerWon:
 			mainText = state_.teamMode ? "TEAM VICTORY!" : "LEVEL CLEAR!";
-			subText = state_.online || state_.teamMode ? "PRESS ENTER TO RETURN TO MENU" : "PRESS ENTER FOR NEXT LEVEL";
+			subText = state_.online || state_.teamMode || state_.captureMode ? "PRESS ENTER TO RETURN TO MENU" : "PRESS ENTER FOR NEXT LEVEL";
 			bannerColor = { 20, 255, 170, 255 };
 			break;
 		case HudGameStatus::PlayerLost:
 			mainText = state_.teamMode ? "TEAM DEFEAT" : "GAME OVER";
-			subText = state_.online || state_.teamMode ? "PRESS ENTER TO RETURN TO MENU" : "PRESS ENTER TO RETRY";
+			subText = state_.online || state_.teamMode || state_.captureMode ? "PRESS ENTER TO RETURN TO MENU" : "PRESS ENTER TO RETRY";
 			bannerColor = { 255, 45, 75, 255 };
 			break;
 		case HudGameStatus::Draw:

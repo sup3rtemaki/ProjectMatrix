@@ -14,6 +14,7 @@
 #include "rendering/tileMapRenderer.h"
 #include "ui/hudUi.h"
 #include "world/arenaObjects.h"
+#include "world/captureFlag.h"
 
 class SteamSessionService;
 
@@ -68,7 +69,7 @@ private:
 	inline static const std::string TEXTURES_FOLDER = "textures/";
 	inline static const std::vector<std::string> LEVEL_FILES = {
 		"big_map.json", "neon_ring.json", "sector_cross.json", "cylinder_run.json", "fortress_loop.json",
-		"neon_district.json"
+		"neon_district.json", "capture_arena.json"
 	}; // Tiled maps in LEVELS_FOLDER
 
 	std::string levelPath(std::size_t index) const;
@@ -78,6 +79,8 @@ private:
 	using CycleNameKey = std::pair<SnapshotCycleKind, std::uint64_t>;
 	std::string cycleDisplayName(SnapshotCycleKind kind, std::uint64_t id) const;
 	Cycle* findSpectatorCycle(const CycleNameKey& key);
+	std::string describeCycle(const Cycle& cycle) const;
+	void logCollision(const std::string& first, const std::string& second) const;
 	void updateSpectatorCamera();
 	void drawCycleName(Cycle& cycle, const CycleNameKey& key, const std::string& name,
 		const RenderContext& context);
@@ -105,6 +108,12 @@ private:
 	void updateTeamClock(float elapsedSeconds);
 	void awardTrailKill(Cycle& victim, Cycle& killer);
 	void setCycleTeam(Cycle& cycle, Team team);
+	CycleNameKey captureKey(const Cycle& cycle) const;
+	Cycle* captureCycle(const CycleNameKey& key);
+	void updateCaptureObjective();
+	void updateCaptureClock(float elapsedSeconds);
+	void dropCaptureFlag(const Cycle& cycle);
+	int captureSpawnSlot(const Cycle& cycle) const;
 	void reset();
 	void setDrawColor(SDL_Color color) const;
 
@@ -132,6 +141,7 @@ private:
 		bool connected = false;
 		bool retired = false;
 		float spawnRetrySeconds = 0.0f;
+		int captureSpawnSlot = -1;
 	};
 	std::map<std::uint64_t, RemoteCycle> remoteCycles_;
 	HostDrivingInputs remoteInputs_;
@@ -182,4 +192,12 @@ private:
 	int blueScore_ = 0;
 	float teamSecondsRemaining_ = 180.0f;
 	bool suddenDeath_ = false;
+	std::unique_ptr<CaptureFlag> captureFlag_;
+	std::optional<CycleNameKey> captureCarrier_;
+	std::optional<CycleNameKey> captureWinner_;
+	float captureSecondsRemaining_ = 180.0f;
+	float captureRotationRemaining_ = 30.0f;
+	float captureFlagRespawn_ = 0.0f;
+	int captureZone_ = 0;
+	bool captureSuddenDeath_ = false;
 };

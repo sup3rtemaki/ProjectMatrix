@@ -18,3 +18,15 @@ AI, projectiles, and spawn/placement checks.
 - Rebuild the game after exporting: it loads the resource copy beside the
   executable, which is refreshed by the build. Restart a running game to load
   the updated map.
+
+## Cylinders in tile layers
+
+The `cylinders_128x128` tileset remains split into 32-pixel tiles for existing
+maps. Its `customTileCollision` tileset property makes the `Walls` layer use
+each tile's Collision Editor rectangles instead of a full-tile collision.
+Tiles without rectangles are non-solid. Keep rectangles aligned to the
+8-pixel game grid, and do not flip or rotate these tiles.
+
+Export both the `.tsx` and its matching JSON after editing the collision
+shapes. This updates all maps that use the tileset without changing their
+individual tile placements.
